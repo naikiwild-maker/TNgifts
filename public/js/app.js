@@ -7,9 +7,9 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js?v=6';
-import { sound } from './sound.js?v=6';
-import { icon } from './icons.js?v=6';
+} from './data.js?v=7';
+import { sound } from './sound.js?v=7';
+import { icon } from './icons.js?v=7';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -212,7 +212,7 @@ function renderCasesTab() {
             <span>Реальных подарка</span>
           </div>
           <div class="hero-stat">
-            <strong>6 кейсов</strong>
+            <strong>7 кейсов</strong>
             <span>Открытие до x5</span>
           </div>
           <div class="hero-stat">
@@ -270,10 +270,14 @@ function renderCasesTab() {
                   <span class="case-badge" style="color:${c.accent};border-color:${c.accent}55">${esc(c.badge)}</span>
                   <span class="case-count">${c.items.length} подарков</span>
                 </div>
-                <div class="case-art-wrap">
-                  <div class="case-glow-orb" style="background:${c.accent}"></div>
-                  ${giftImgTag(coverGift, 'case-cover-img')}
-                </div>
+                  <div class="case-art-wrap">
+                    <div class="case-glow-orb" style="background:${c.accent}"></div>
+                    ${
+                      c.coverImage
+                        ? `<img src="${esc(c.coverImage)}" alt="${esc(c.name)}" class="case-cover-img case-cover-custom" loading="lazy" />`
+                        : giftImgTag(coverGift, 'case-cover-img')
+                    }
+                  </div>
                 <div class="case-mini-previews">
                   ${previews
                     .map(

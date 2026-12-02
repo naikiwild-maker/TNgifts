@@ -803,6 +803,15 @@ select {
   transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
+.case-cover-custom {
+  width: 144px;
+  height: 144px;
+  border-radius: 22px;
+  object-fit: cover;
+  mask-image: radial-gradient(circle at 50% 50%, #000 56%, transparent 94%);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 56%, transparent 94%);
+}
+
 .case-card:hover .case-cover-img {
   transform: scale(1.1) rotate(-3deg);
 }
