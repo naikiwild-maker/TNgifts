@@ -737,10 +737,6 @@ function renderCaseModal() {
             .join('')}
         </div>
 
-        <div id="win-banner-slot">
-          ${renderWinBanner()}
-        </div>
-
         <div class="spin-controls">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <button id="fast-mode-btn" class="toggle-pill ${state.fastMode ? 'active' : ''}" data-action="toggle-fast" ${state.spinning ? 'disabled' : ''}>
@@ -770,7 +766,7 @@ function renderCaseModal() {
             }
           </div>
 
-          <div style="display:flex;align-items:center;gap:10px">
+          <div id="spin-actions-wrap" style="display:flex;align-items:center;gap:10px">
             ${
               caseData.priceTon > 0 && state.balance < totalCost
                 ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
@@ -780,6 +776,10 @@ function renderCaseModal() {
               ${spinBtnLabel}
             </button>
           </div>
+        </div>
+
+        <div id="win-banner-slot">
+          ${renderWinBanner()}
         </div>
 
         <div>
@@ -978,6 +978,10 @@ function renderDepositModal() {
 }
 
 function renderApp() {
+  const prevWinY = window.scrollY;
+  const prevModal = document.querySelector('.modal-panel');
+  const prevModalScroll = prevModal ? prevModal.scrollTop : 0;
+
   const root = document.getElementById('app');
   const giftsCount = getGifts().length;
   let tabHtml = '';
@@ -1013,9 +1017,9 @@ function renderApp() {
             <button class="nav-tab ${state.tab === 'database' ? 'active' : ''}" data-tab="database">
               ${icon('database', 15)}База (${giftsCount})
             </button>
-            <button class="nav-tab ${state.tab === 'inventory' ? 'active' : ''}" data-tab="inventory">
+            <button class="nav-tab ${state.tab === 'inventory' ? 'active' : ''}" data-tab="inventory" id="nav-inventory-btn">
               ${icon('package', 15)}Инвентарь
-              ${state.inventory.length > 0 ? `<span class="tab-count">${state.inventory.length}</span>` : ''}
+              ${state.inventory.length > 0 ? `<span class="tab-count" id="nav-inv-count">${state.inventory.length}</span>` : ''}
             </button>
           </nav>
 
@@ -1056,6 +1060,14 @@ function renderApp() {
 
   renderToast();
   bindDynamicInputs();
+
+  const nextModal = document.querySelector('.modal-panel');
+  if (nextModal && prevModalScroll > 0) {
+    nextModal.scrollTop = prevModalScroll;
+  }
+  if (prevWinY > 0) {
+    window.scrollTo(0, prevWinY);
+  }
 }
 
 function updateHeaderBalance() {
@@ -1415,7 +1427,46 @@ function startCaseSpin() {
       );
       sound.win(bestRarity);
       winners.forEach((w) => addLiveDrop('@you (TNgifts)', w));
-      renderApp();
+
+      // Update modal controls & win banner in place without resetting scroll or tearing down roulette animations
+      if (winSlot) {
+        winSlot.innerHTML = renderWinBanner();
+      }
+      if (fastBtn) fastBtn.disabled = false;
+      document.querySelectorAll('.qty-btn').forEach((b) => (b.disabled = false));
+      const actionsWrap = document.getElementById('spin-actions-wrap');
+      if (actionsWrap) {
+        const nextCooldown = caseData.priceTon === 0 ? getCooldownLeft() : 0;
+        const nextCanAfford = caseData.priceTon === 0 ? nextCooldown <= 0 : state.balance >= totalCost;
+        const nextLabel =
+          caseData.priceTon === 0
+            ? nextCooldown > 0
+              ? `${icon('clock', 17, '#fff')}Бесплатно через ${nextCooldown}с`
+              : `${icon('sparkles', 17, '#fff')}Открыть БЕСПЛАТНО`
+            : !nextCanAfford
+              ? `Недостаточно (${fmtPrice(totalCost)})`
+              : `${icon('sparkles', 17, '#fff')}Открыть ${count > 1 ? `x${count} ` : ''}за ${fmtPrice(totalCost)}`;
+        actionsWrap.innerHTML = `
+          ${
+            caseData.priceTon > 0 && state.balance < totalCost
+              ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
+              : ''
+          }
+          <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${caseData.priceTon === 0 && nextCooldown > 0 ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${caseData.priceTon === 0 && nextCooldown > 0 ? '0.65' : '1'}">
+            ${nextLabel}
+          </button>
+        `;
+      }
+      updateHeaderBalance();
+      const invBtn = document.getElementById('nav-inventory-btn');
+      if (invBtn) {
+        const badge = document.getElementById('nav-inv-count');
+        if (badge) {
+          badge.textContent = String(state.inventory.length);
+        } else if (state.inventory.length > 0) {
+          invBtn.insertAdjacentHTML('beforeend', `<span class="tab-count" id="nav-inv-count">${state.inventory.length}</span>`);
+        }
+      }
     }
   };
 
