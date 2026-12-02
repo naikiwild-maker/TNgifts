@@ -7,9 +7,9 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js';
-import { sound } from './sound.js';
-import { icon } from './icons.js';
+} from './data.js?v=6';
+import { sound } from './sound.js?v=6';
+import { icon } from './icons.js?v=6';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
