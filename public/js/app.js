@@ -7,9 +7,9 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js?v=7';
-import { sound } from './sound.js?v=7';
-import { icon } from './icons.js?v=7';
+} from './data.js?v=8';
+import { sound } from './sound.js?v=8';
+import { icon } from './icons.js?v=8';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -61,6 +61,16 @@ const state = {
   upgradeRotation: 0,
   upgradeResult: null,
   promoStatus: null,
+  usedPromos: [],
+};
+
+const VALID_PROMOS = {
+  TNGIFTS: 300,
+  PEPE: 250,
+  DUROV: 200,
+  GAZYAVA: 150,
+  KIRIKI: 150,
+  FREE: 100,
 };
 
 function esc(str) {
@@ -105,6 +115,7 @@ function loadSaved() {
     if (Array.isArray(parsed.inventory)) state.inventory = parsed.inventory;
     if (typeof parsed.freeCooldownUntil === 'number') state.freeCooldownUntil = parsed.freeCooldownUntil;
     if (typeof parsed.openedCount === 'number') state.openedCount = parsed.openedCount;
+    if (Array.isArray(parsed.usedPromos)) state.usedPromos = parsed.usedPromos;
   } catch {
     // ignore
   }
@@ -120,6 +131,7 @@ function saveState() {
         inventory: state.inventory,
         freeCooldownUntil: state.freeCooldownUntil,
         openedCount: state.openedCount,
+        usedPromos: state.usedPromos,
       })
     );
   } catch {
@@ -995,7 +1007,7 @@ function renderDepositModal() {
         <div style="border-top:1px solid rgba(148,163,184,0.14);padding-top:14px">
           <div style="font-size:12px;font-weight:600;color:#cbd5e1;display:flex;align-items:center;gap:6px">
             ${icon('gift', 14, '#f59e0b')}
-            Промокод (попробуй: <code style="color:#fbbf24">TNGIFTS</code> или <code style="color:#fbbf24">PEPE</code>)
+            Промокод (рабочие: <code style="color:#fbbf24">TNGIFTS</code>, <code style="color:#fbbf24">PEPE</code>, <code style="color:#fbbf24">GAZYAVA</code>)
           </div>
           <form id="promo-form" class="promo-row">
             <input id="promo-input" type="text" placeholder="Введи промокод..." />
@@ -1003,7 +1015,7 @@ function renderDepositModal() {
           </form>
           ${
             state.promoStatus
-              ? `<div style="margin-top:10px;font-size:12px;color:#4ade80;display:flex;align-items:center;gap:6px">${icon('check', 14, '#4ade80')}${esc(state.promoStatus)}</div>`
+              ? `<div id="promo-status-msg" style="margin-top:10px;font-size:12px;font-weight:600;color:${state.promoStatus.ok ? '#4ade80' : '#fb7185'};display:flex;align-items:center;gap:6px">${icon(state.promoStatus.ok ? 'check' : 'x', 14, state.promoStatus.ok ? '#4ade80' : '#fb7185')}${esc(state.promoStatus.msg)}</div>`
               : ''
           }
         </div>
@@ -1198,12 +1210,30 @@ function bindDynamicInputs() {
       e.preventDefault();
       const inp = document.getElementById('promo-input');
       const code = (inp?.value || '').trim().toUpperCase();
-      if (!code) return;
-      const amount = ['TNGIFTS', 'DUROV', 'PEPE', 'FREE'].includes(code) ? 300 : 50;
+      if (!code) {
+        sound.fail();
+        state.promoStatus = { ok: false, msg: 'Введи промокод!' };
+        renderApp();
+        return;
+      }
+      if (!Object.prototype.hasOwnProperty.call(VALID_PROMOS, code)) {
+        sound.fail();
+        state.promoStatus = { ok: false, msg: `Промокод «${code}» не найден!` };
+        renderApp();
+        return;
+      }
+      if (state.usedPromos.includes(code)) {
+        sound.fail();
+        state.promoStatus = { ok: false, msg: `Промокод «${code}» уже использован!` };
+        renderApp();
+        return;
+      }
+      const amount = VALID_PROMOS[code];
       state.balance = Number((state.balance + amount).toFixed(2));
+      state.usedPromos.push(code);
       saveState();
-      sound.win('rare');
-      state.promoStatus = `${fmtPrice(amount, { signed: true })} начислено по промокоду ${code}!`;
+      sound.coin();
+      state.promoStatus = { ok: true, msg: `${fmtPrice(amount, { signed: true })} начислено по промокоду ${code}!` };
       renderApp();
       showToast(`${fmtPrice(amount, { signed: true })} (Промокод ${code})`);
     });
