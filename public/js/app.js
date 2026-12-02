@@ -7,9 +7,9 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js?v=9';
-import { sound } from './sound.js?v=9';
-import { icon } from './icons.js?v=9';
+} from './data.js?v=10';
+import { sound } from './sound.js?v=10';
+import { icon } from './icons.js?v=10';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -661,6 +661,28 @@ function renderUpgradeTab() {
                 )
                 .join('')}
             </div>
+            <div class="chance-custom-row">
+              <span style="font-size:11px;color:#94a3b8;white-space:nowrap">Свой %:</span>
+              <div class="chance-custom-input-wrap">
+                <input
+                  id="upgrade-custom-pct"
+                  type="number"
+                  min="2"
+                  max="78"
+                  step="1"
+                  placeholder="2–78"
+                  value="${state.upgradeChancePreset !== null ? state.upgradeChancePreset : ''}"
+                  ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
+                />
+                <span>%</span>
+              </div>
+              <button
+                id="upgrade-custom-apply"
+                class="chance-apply-btn"
+                data-action="apply-custom-pct"
+                ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
+              >Ок</button>
+            </div>
             <div class="upgrade-balance-box">
               <div class="upgrade-bal-head">
                 <span style="color:#94a3b8">Добавить с баланса:</span>
@@ -1187,6 +1209,16 @@ function bindDynamicInputs() {
     });
   }
 
+  const customPctInp = document.getElementById('upgrade-custom-pct');
+  if (customPctInp) {
+    customPctInp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyCustomUpgradePct(customPctInp.value);
+      }
+    });
+  }
+
   const addSlider = document.getElementById('upgrade-add-slider');
   if (addSlider) {
     const syncAddSlider = (shouldRerender) => {
@@ -1638,6 +1670,28 @@ function runUpgradeSpin() {
   upgradeRaf = requestAnimationFrame(animate);
 }
 
+function applyCustomUpgradePct(rawVal) {
+  if (state.upgradeSpinning) return;
+  const parsed = Number(String(rawVal ?? '').replace(',', '.'));
+  if (!Number.isFinite(parsed)) return;
+  const desired = Math.max(2, Math.min(78, Math.round(parsed)));
+  sound.tap();
+  state.upgradeChancePreset = desired;
+  state.upgradeAddedTon = 0;
+  const { sourceItem, targetCandidates } = getUpgradeSelection();
+  if (sourceItem && targetCandidates.length) {
+    const best = targetCandidates.reduce((b, g) => {
+      const cb = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, b.tonPrice) - desired);
+      const cc = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, g.tonPrice) - desired);
+      return cc < cb ? g : b;
+    }, targetCandidates[0]);
+    state.upgradeTargetId = best.id;
+  }
+  state.upgradeResult = null;
+  renderApp();
+  scrollSelectedTargetIntoView();
+}
+
 function scrollSelectedTargetIntoView() {
   const grid = document.getElementById('upgrade-targets-grid');
   const active = grid?.querySelector('.is-selected-target');
@@ -1843,23 +1897,10 @@ document.addEventListener('click', (e) => {
     state.upgradeResult = null;
     renderApp();
   } else if (action === 'set-upg-chance') {
-    if (state.upgradeSpinning) return;
-    sound.tap();
-    const desired = Number(actEl.dataset.chance || 50);
-    state.upgradeChancePreset = desired;
-    state.upgradeAddedTon = 0;
-    const { sourceItem, targetCandidates } = getUpgradeSelection();
-    if (sourceItem && targetCandidates.length) {
-      const best = targetCandidates.reduce((b, g) => {
-        const cb = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, b.tonPrice) - desired);
-        const cc = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, g.tonPrice) - desired);
-        return cc < cb ? g : b;
-      }, targetCandidates[0]);
-      state.upgradeTargetId = best.id;
-    }
-    state.upgradeResult = null;
-    renderApp();
-    scrollSelectedTargetIntoView();
+    applyCustomUpgradePct(actEl.dataset.chance || 50);
+  } else if (action === 'apply-custom-pct') {
+    const inp = document.getElementById('upgrade-custom-pct');
+    applyCustomUpgradePct(inp ? inp.value : 50);
   } else if (action === 'set-upg-add') {
     if (state.upgradeSpinning) return;
     sound.tap();
