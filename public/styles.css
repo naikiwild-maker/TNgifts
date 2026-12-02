@@ -391,6 +391,49 @@ select {
   box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
 }
 
+.ton-gem.is-stars {
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
+  color: #1e1b4b;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.55);
+}
+
+.currency-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--border-specular);
+}
+
+.currency-btn {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  transition: all 0.16s ease;
+}
+
+.currency-btn:hover {
+  color: var(--text-main);
+}
+
+.currency-btn.active-ton {
+  background: rgba(0, 152, 234, 0.24);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.currency-btn.active-stars {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
 .free-dep-btn {
   display: inline-flex;
   align-items: center;

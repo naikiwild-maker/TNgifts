@@ -28,9 +28,11 @@ const CARD_GAP = 12;
 const STEP = CARD_WIDTH + CARD_GAP;
 const WIN_INDEX = 46;
 const REEL_LENGTH = 58;
+const STARS_PER_TON = 70;
 
 const state = {
   tab: 'cases',
+  currency: 'ton', // 'ton' | 'stars'
   balance: 100,
   inventory: [],
   freeCooldownUntil: 0,
@@ -74,11 +76,31 @@ function giftImgTag(gift, extraClass = '', extraStyle = '') {
   return `<img src="${esc(gift.image)}" alt="${esc(gift.name)}" class="${extraClass}" style="${extraStyle}" loading="lazy" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(gift.fallbackImage)}';}" />`;
 }
 
+function fmtPrice(tonAmount, { fixed2 = false, signed = false } = {}) {
+  const num = Number(tonAmount) || 0;
+  const prefix = signed && num > 0 ? '+' : '';
+  if (state.currency === 'stars') {
+    const starsVal = Math.round(num * STARS_PER_TON);
+    return `${prefix}${starsVal.toLocaleString('ru-RU')} ★`;
+  }
+  const formatted = fixed2 ? num.toFixed(2) : String(Number(num.toFixed(2)));
+  return `${prefix}${formatted} TON`;
+}
+
+function fmtBalance(tonAmount) {
+  return fmtPrice(tonAmount, { fixed2: state.currency === 'ton' });
+}
+
+function currencyUnitLabel() {
+  return state.currency === 'stars' ? 'Звёзды ★' : 'TON';
+}
+
 function loadSaved() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw);
+    if (parsed.currency === 'ton' || parsed.currency === 'stars') state.currency = parsed.currency;
     if (typeof parsed.balance === 'number') state.balance = parsed.balance;
     if (Array.isArray(parsed.inventory)) state.inventory = parsed.inventory;
     if (typeof parsed.freeCooldownUntil === 'number') state.freeCooldownUntil = parsed.freeCooldownUntil;
@@ -93,6 +115,7 @@ function saveState() {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
+        currency: state.currency,
         balance: state.balance,
         inventory: state.inventory,
         freeCooldownUntil: state.freeCooldownUntil,
@@ -144,7 +167,7 @@ function renderLiveChips() {
           ${giftImgTag(drop.gift)}
           <div class="live-drop-meta">
             <span class="live-drop-name">${esc(drop.gift.name)}</span>
-            <span class="live-drop-sub">${esc(drop.user)} · <strong style="color:${rCfg.color}">${drop.gift.tonPrice} TON</strong></span>
+            <span class="live-drop-sub">${esc(drop.user)} · <strong style="color:${rCfg.color}">${fmtPrice(drop.gift.tonPrice)}</strong></span>
           </div>
         </div>
       `;
@@ -180,7 +203,7 @@ function renderCasesTab() {
           </button>
           <button class="btn-secondary" data-action="open-deposit">
             ${icon('plus', 16, '#4ade80')}
-            Взять бесплатные TON
+            Взять бесплатные ${currencyUnitLabel()}
           </button>
         </div>
         <div class="hero-stats-row">
@@ -204,11 +227,11 @@ function renderCasesTab() {
           .map((g) => {
             const rCfg = RARITY_CONFIG[g.rarity];
             return `
-          <div class="hero-pedestal" style="--pedestal-border:${rCfg.border};--pedestal-glow:${rCfg.glow}" title="${esc(g.name)} · ${g.tonPrice} TON">
+          <div class="hero-pedestal" style="--pedestal-border:${rCfg.border};--pedestal-glow:${rCfg.glow}" title="${esc(g.name)} · ${fmtPrice(g.tonPrice)}">
             <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
             ${giftImgTag(g)}
             <div class="hero-pedestal-name">${esc(g.name)}</div>
-            <div class="hero-pedestal-price">${g.tonPrice} TON</div>
+            <div class="hero-pedestal-price">${fmtPrice(g.tonPrice)}</div>
           </div>
         `;
           })
@@ -238,7 +261,7 @@ function renderCasesTab() {
             ? cooldownLeft > 0
               ? `<span data-free-cd="card" style="display:inline-flex;align-items:center;gap:4px;color:#fbbf24">${icon('clock', 14, '#fbbf24')} ${cooldownLeft}с</span>`
               : `<span data-free-cd="card" style="color:#4ade80">БЕСПЛАТНО</span>`
-            : `<span>${c.priceTon} TON</span>`;
+            : `<span>${fmtPrice(c.priceTon)}</span>`;
 
           return `
             <div class="case-card" data-action="open-case" data-case-id="${c.id}" style="background:${c.gradient};--case-accent:${c.accent}">
@@ -325,8 +348,8 @@ function renderDatabaseTab() {
           <option value="common" ${state.dbRarity === 'common' ? 'selected' : ''}>Обычные</option>
         </select>
         <select id="db-sort-select" class="filter-select">
-          <option value="price-desc" ${state.dbSort === 'price-desc' ? 'selected' : ''}>Сначала дорогие (TON)</option>
-          <option value="price-asc" ${state.dbSort === 'price-asc' ? 'selected' : ''}>Сначала дешёвые (TON)</option>
+          <option value="price-desc" ${state.dbSort === 'price-desc' ? 'selected' : ''}>Сначала дорогие (${currencyUnitLabel()})</option>
+          <option value="price-asc" ${state.dbSort === 'price-asc' ? 'selected' : ''}>Сначала дешёвые (${currencyUnitLabel()})</option>
           <option value="supply-asc" ${state.dbSort === 'supply-asc' ? 'selected' : ''}>Самый редкий тираж</option>
           <option value="name" ${state.dbSort === 'name' ? 'selected' : ''}>По алфавиту</option>
         </select>
@@ -374,9 +397,9 @@ function renderDatabaseCards(list) {
           <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
           ${giftImgTag(gift, '', 'width:76px;height:76px')}
           <div class="gift-tile-name" style="font-size:13px">${esc(gift.name)}</div>
-          <div class="gift-tile-price" style="font-size:13px">${gift.tonPrice} TON</div>
+          <div class="gift-tile-price" style="font-size:13px">${fmtPrice(gift.tonPrice)}</div>
           <div class="gift-tile-meta">
-            <span style="color:#fbbf24">${gift.stars} ★</span> · ${gift.supply ? `${gift.supply.toLocaleString()} шт.` : 'Безлимит'}
+            <span style="color:#fbbf24">Ориг. ${gift.stars} ★</span> · ${gift.supply ? `${gift.supply.toLocaleString()} шт.` : 'Безлимит'}
           </div>
           <div class="gift-tile-meta" style="font-size:9px;opacity:0.7">${esc(gift.drop)} · #${esc(gift.id.slice(-6))}</div>
         </div>
@@ -405,7 +428,7 @@ function renderInventoryTab() {
         </div>
         ${
           state.inventory.length > 0
-            ? `<button class="btn-secondary" data-action="sell-all">${icon('trash2', 15, '#4ade80')}Продать всё за +${totalValue.toFixed(2)} TON</button>`
+            ? `<button class="btn-secondary" data-action="sell-all">${icon('trash2', 15, '#4ade80')}Продать всё за ${fmtBalance(totalValue)}</button>`
             : ''
         }
       </div>
@@ -416,13 +439,13 @@ function renderInventoryTab() {
         <div class="inv-summary-bar">
           <div class="inv-stat-pill">
             ${icon('coins', 16, '#38bdf8')}
-            <span>Сумма: <strong style="color:#38bdf8;font-family:'JetBrains Mono',monospace">${totalValue.toFixed(2)} TON</strong></span>
+            <span>Сумма: <strong style="color:#38bdf8;font-family:'JetBrains Mono',monospace">${fmtBalance(totalValue)}</strong></span>
           </div>
           ${
             bestItem
               ? `<div class="inv-stat-pill">
                   ${icon('sparkles', 16, '#f59e0b')}
-                  <span>Топ-дроп: <strong style="color:#fbbf24">${esc(bestItem.gift.name)} (${bestItem.gift.tonPrice} TON)</strong></span>
+                  <span>Топ-дроп: <strong style="color:#fbbf24">${esc(bestItem.gift.name)} (${fmtPrice(bestItem.gift.tonPrice)})</strong></span>
                 </div>`
               : ''
           }
@@ -454,7 +477,7 @@ function renderInventoryTab() {
                   <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
                   ${giftImgTag(entry.gift, '', 'width:74px;height:74px')}
                   <div class="gift-tile-name">${esc(entry.gift.name)}</div>
-                  <div class="gift-tile-price">${entry.gift.tonPrice} TON</div>
+                  <div class="gift-tile-price">${fmtPrice(entry.gift.tonPrice)}</div>
                   <div class="gift-tile-meta">Из: ${esc(entry.source)}</div>
                   <button class="btn-secondary" data-action="sell-item" data-uid="${esc(entry.uid)}" style="width:100%;justify-content:center;padding:7px 10px;font-size:12px;margin-top:4px">
                     ${icon('coins', 13, '#4ade80')}Продать
@@ -542,7 +565,7 @@ function renderUpgradeTab() {
                   <button class="gift-tile" data-action="select-upg-source" data-uid="${esc(entry.uid)}" style="--tile-border:${active ? '#38bdf8' : rCfg.border};--tile-bg:${rCfg.bg};outline:${active ? '2px solid #38bdf8' : 'none'}">
                     ${giftImgTag(entry.gift)}
                     <div class="gift-tile-name">${esc(entry.gift.name)}</div>
-                    <div class="gift-tile-price">${entry.gift.tonPrice} TON</div>
+                    <div class="gift-tile-price">${fmtPrice(entry.gift.tonPrice)}</div>
                   </button>
                 `;
               })
@@ -569,7 +592,7 @@ function renderUpgradeTab() {
 
           ${
             sourceItem && targetGift
-              ? `<div id="upgrade-pair-label" style="font-size:12px;color:#cbd5e1;line-height:1.45"><strong>${esc(sourceItem.gift.name)}</strong> (${sourceItem.gift.tonPrice} TON)<br/>→ <strong style="color:#fbbf24">${esc(targetGift.name)}</strong> (${targetGift.tonPrice} TON)</div>`
+              ? `<div id="upgrade-pair-label" style="font-size:12px;color:#cbd5e1;line-height:1.45"><strong>${esc(sourceItem.gift.name)}</strong> (${fmtPrice(sourceItem.gift.tonPrice)})<br/>→ <strong style="color:#fbbf24">${esc(targetGift.name)}</strong> (${fmtPrice(targetGift.tonPrice)})</div>`
               : ''
           }
 
@@ -630,7 +653,7 @@ function renderUpgradeTab() {
                           <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${calcUpgradeChance(sourceItem.gift.tonPrice, gift.tonPrice)}%</span>
                           ${giftImgTag(gift)}
                           <div class="gift-tile-name">${esc(gift.name)}</div>
-                          <div class="gift-tile-price">${gift.tonPrice} TON</div>
+                          <div class="gift-tile-price">${fmtPrice(gift.tonPrice)}</div>
                         </button>
                       `;
                     })
@@ -670,8 +693,8 @@ function renderCaseModal() {
         ? `${icon('clock', 17, '#fff')}Бесплатно через ${cooldownLeft}с`
         : `${icon('sparkles', 17, '#fff')}Открыть БЕСПЛАТНО`
       : !canAfford
-        ? `Недостаточно TON (${totalCost} TON)`
-        : `${icon('sparkles', 17, '#fff')}Открыть ${count > 1 ? `x${count} ` : ''}за ${totalCost} TON`;
+        ? `Недостаточно (${fmtPrice(totalCost)})`
+        : `${icon('sparkles', 17, '#fff')}Открыть ${count > 1 ? `x${count} ` : ''}за ${fmtPrice(totalCost)}`;
 
   return `
     <div class="modal-backdrop" data-action="close-case-backdrop">
@@ -772,7 +795,7 @@ function renderCaseModal() {
                     <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${getItemChance(caseData, weight)}%</span>
                     ${giftImgTag(gift)}
                     <div class="gift-tile-name">${esc(gift.name)}</div>
-                    <div class="gift-tile-price">${gift.tonPrice} TON</div>
+                    <div class="gift-tile-price">${fmtPrice(gift.tonPrice)}</div>
                     <div class="gift-tile-meta">${gift.supply ? `Тираж ${gift.supply.toLocaleString()}` : 'Обычный'}</div>
                   </div>
                 `;
@@ -793,7 +816,7 @@ function renderRouletteCard(gift, extraClass = '') {
       ${giftImgTag(gift)}
       <div style="width:100%">
         <div class="roulette-card-name">${esc(gift.name)}</div>
-        <div class="roulette-card-price">${gift.tonPrice} TON</div>
+        <div class="roulette-card-price">${fmtPrice(gift.tonPrice)}</div>
       </div>
     </div>
   `;
@@ -818,15 +841,15 @@ function renderWinBanner() {
             </div>
             <div style="font-size:21px;font-weight:800;margin-top:2px">${esc(g.name)}</div>
             <div style="font-size:13px;color:#cbd5e1;margin-top:3px">
-              Цена: <strong style="color:#38bdf8">${g.tonPrice} TON</strong> · <span style="color:#fbbf24">${g.stars} ★</span>${g.supply ? ` · Тираж ${g.supply.toLocaleString()}` : ''}
+              Цена: <strong style="color:#38bdf8">${fmtPrice(g.tonPrice)}</strong> · <span style="color:#fbbf24">Ориг. ${g.stars} ★</span>${g.supply ? ` · Тираж ${g.supply.toLocaleString()}` : ''}
             </div>
           </div>
         </div>
         <div class="win-actions">
           ${
             !isSold
-              ? `<button class="btn-secondary" data-action="sell-won-one" data-uid="${esc(entry.uid)}">${icon('coins', 16, '#4ade80')}Продать за +${g.tonPrice} TON</button>`
-              : `<span style="font-size:13px;color:#4ade80;font-weight:700;padding:0 10px">Продано за +${g.tonPrice} TON</span>`
+              ? `<button class="btn-secondary" data-action="sell-won-one" data-uid="${esc(entry.uid)}">${icon('coins', 16, '#4ade80')}Продать за ${fmtPrice(g.tonPrice, { signed: true })}</button>`
+              : `<span style="font-size:13px;color:#4ade80;font-weight:700;padding:0 10px">Продано за ${fmtPrice(g.tonPrice, { signed: true })}</span>`
           }
           <span style="font-size:12px;color:#94a3b8;display:inline-flex;align-items:center;gap:5px">
             ${icon('package', 15, '#38bdf8')}
@@ -850,13 +873,13 @@ function renderWinBanner() {
             Открыто кейсов: x${state.wonEntries.length}
           </div>
           <div style="font-size:18px;font-weight:800;margin-top:2px">
-            Общий дроп: <span style="color:#4ade80">${totalDropVal.toFixed(2)} TON</span>
+            Общий дроп: <span style="color:#4ade80">${fmtBalance(totalDropVal)}</span>
           </div>
         </div>
         <div class="win-actions">
           ${
             unsold.length > 0
-              ? `<button class="btn-secondary" data-action="sell-won-all">${icon('coins', 16, '#4ade80')}Продать все за +${unsoldVal.toFixed(2)} TON</button>`
+              ? `<button class="btn-secondary" data-action="sell-won-all">${icon('coins', 16, '#4ade80')}Продать все за ${fmtPrice(unsoldVal, { fixed2: state.currency === 'ton', signed: true })}</button>`
               : `<span style="font-size:13px;color:#4ade80;font-weight:700">Все дропы проданы!</span>`
           }
         </div>
@@ -873,7 +896,7 @@ function renderWinBanner() {
                 <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
                 ${giftImgTag(g, '', 'width:56px;height:56px')}
                 <div class="gift-tile-name">${esc(g.name)}</div>
-                <div class="gift-tile-price">${g.tonPrice} TON</div>
+                <div class="gift-tile-price">${fmtPrice(g.tonPrice)}</div>
                 ${
                   !isSold
                     ? `<button class="btn-secondary" data-action="sell-won-one" data-uid="${esc(entry.uid)}" style="width:100%;justify-content:center;padding:5px 8px;font-size:11px;margin-top:4px">${icon('coins', 12, '#4ade80')}Продать</button>`
@@ -915,7 +938,7 @@ function renderDepositModal() {
 
         <div style="padding:12px 14px;border-radius:14px;background:rgba(0,152,234,0.1);border:1px solid rgba(56,189,248,0.25);display:flex;justify-content:space-between;align-items:center">
           <span style="font-size:13px;color:#cbd5e1">Текущий баланс:</span>
-          <strong id="deposit-balance-val" style="font-size:16px;color:#38bdf8">${state.balance.toFixed(2)} TON</strong>
+          <strong id="deposit-balance-val" style="font-size:16px;color:${state.currency === 'stars' ? '#fbbf24' : '#38bdf8'}">${fmtBalance(state.balance)}</strong>
         </div>
 
         <div class="faucet-grid">
@@ -924,7 +947,7 @@ function renderDepositModal() {
               (p) => `
             <button class="faucet-card" data-action="claim-faucet" data-amount="${p.amount}" data-label="${esc(p.label)}">
               <div style="display:flex;align-items:center;gap:6px;color:#4ade80;font-weight:800;font-size:17px">
-                ${icon('coins', 16, '#4ade80')}+${p.amount} TON
+                ${icon('coins', 16, '#4ade80')}${fmtPrice(p.amount, { signed: true })}
               </div>
               <div style="font-size:13px;font-weight:700;margin-top:4px">${esc(p.label)}</div>
               <div style="font-size:11px;color:#94a3b8;margin-top:2px">${esc(p.desc)}</div>
@@ -997,13 +1020,17 @@ function renderApp() {
           </nav>
 
           <div class="header-actions">
+            <div class="currency-toggle" title="Переключить валюту отображения (TON / Звёзды Telegram)">
+              <button class="currency-btn ${state.currency === 'ton' ? 'active-ton' : ''}" data-action="set-currency" data-currency="ton">TON</button>
+              <button class="currency-btn ${state.currency === 'stars' ? 'active-stars' : ''}" data-action="set-currency" data-currency="stars">★</button>
+            </div>
             <button class="icon-btn" data-action="toggle-sound" title="${state.soundOn ? 'Выключить звук' : 'Включить звук'}">
               ${icon(state.soundOn ? 'volume2' : 'volumeX', 17)}
             </button>
             <div class="balance-widget">
               <div class="balance-value">
-                <span class="ton-gem">T</span>
-                <span id="header-balance">${state.balance.toFixed(2)} TON</span>
+                <span class="ton-gem ${state.currency === 'stars' ? 'is-stars' : ''}">${state.currency === 'stars' ? '★' : 'T'}</span>
+                <span id="header-balance">${fmtBalance(state.balance)}</span>
               </div>
               <button class="free-dep-btn" data-action="open-deposit">
                 ${icon('plus', 14, '#fff')}Бесплатный деп
@@ -1033,9 +1060,9 @@ function renderApp() {
 
 function updateHeaderBalance() {
   const hb = document.getElementById('header-balance');
-  if (hb) hb.textContent = `${state.balance.toFixed(2)} TON`;
+  if (hb) hb.textContent = fmtBalance(state.balance);
   const db = document.getElementById('deposit-balance-val');
-  if (db) db.textContent = `${state.balance.toFixed(2)} TON`;
+  if (db) db.textContent = fmtBalance(state.balance);
 }
 
 function bindDynamicInputs() {
@@ -1106,7 +1133,7 @@ function bindDynamicInputs() {
           if (sliderVal) sliderVal.textContent = `${Math.round(actualChance)}%`;
           const pairEl = document.getElementById('upgrade-pair-label');
           if (pairEl) {
-            pairEl.innerHTML = `<strong>${esc(sourceItem.gift.name)}</strong> (${sourceItem.gift.tonPrice} TON)<br/>→ <strong style="color:#fbbf24">${esc(best.name)}</strong> (${best.tonPrice} TON)`;
+            pairEl.innerHTML = `<strong>${esc(sourceItem.gift.name)}</strong> (${fmtPrice(sourceItem.gift.tonPrice)})<br/>→ <strong style="color:#fbbf24">${esc(best.name)}</strong> (${fmtPrice(best.tonPrice)})`;
           }
           return;
         }
@@ -1128,9 +1155,9 @@ function bindDynamicInputs() {
       state.balance = Number((state.balance + amount).toFixed(2));
       saveState();
       sound.win('rare');
-      state.promoStatus = `+${amount} TON начислено по промокоду ${code}!`;
+      state.promoStatus = `${fmtPrice(amount, { signed: true })} начислено по промокоду ${code}!`;
       renderApp();
-      showToast(`+${amount} TON (Промокод ${code})`);
+      showToast(`${fmtPrice(amount, { signed: true })} (Промокод ${code})`);
     });
   }
 }
@@ -1453,7 +1480,7 @@ function runUpgradeSpin() {
         addLiveDrop('@you (Upgrade)', targetGift);
         state.upgradeResult = {
           ok: true,
-          text: `Успешный апгрейд! Получен ${targetGift.name} (${targetGift.tonPrice} TON)`,
+          text: `Успешный апгрейд! Получен ${targetGift.name} (${fmtPrice(targetGift.tonPrice)})`,
         };
       } else {
         sound.fail();
@@ -1528,7 +1555,7 @@ document.addEventListener('click', (e) => {
     saveState();
     sound.coin();
     renderApp();
-    showToast(`Продано: ${entry.gift.name} (+${entry.gift.tonPrice} TON)`);
+    showToast(`Продано: ${entry.gift.name} (${fmtPrice(entry.gift.tonPrice, { signed: true })})`);
   } else if (action === 'sell-won-all') {
     const unsold = state.wonEntries.filter((x) => !state.soldWonUids[x.uid]);
     if (!unsold.length) return;
@@ -1542,7 +1569,7 @@ document.addEventListener('click', (e) => {
     saveState();
     sound.coin();
     renderApp();
-    showToast(`Продано ${unsold.length} подарков за +${sum.toFixed(2)} TON`);
+    showToast(`Продано ${unsold.length} подарков за ${fmtPrice(sum, { fixed2: state.currency === 'ton', signed: true })}`);
   } else if (action === 'sell-item') {
     const uid = actEl.dataset.uid;
     const item = state.inventory.find((x) => x.uid === uid);
@@ -1552,7 +1579,7 @@ document.addEventListener('click', (e) => {
     saveState();
     sound.coin();
     renderApp();
-    showToast(`Продано: ${item.gift.name} (+${item.gift.tonPrice} TON)`);
+    showToast(`Продано: ${item.gift.name} (${fmtPrice(item.gift.tonPrice, { signed: true })})`);
   } else if (action === 'sell-all') {
     if (!state.inventory.length) return;
     const sum = state.inventory.reduce((acc, x) => acc + x.gift.tonPrice, 0);
@@ -1561,7 +1588,7 @@ document.addEventListener('click', (e) => {
     saveState();
     sound.coin();
     renderApp();
-    showToast(`Весь инвентарь продан за +${sum.toFixed(2)} TON`);
+    showToast(`Весь инвентарь продан за ${fmtPrice(sum, { fixed2: state.currency === 'ton', signed: true })}`);
   } else if (action === 'open-deposit') {
     state.promoStatus = null;
     state.showDeposit = true;
@@ -1586,7 +1613,16 @@ document.addEventListener('click', (e) => {
     saveState();
     sound.coin();
     updateHeaderBalance();
-    showToast(`+${amount} TON (${label}) — бесплатный депозит!`);
+    showToast(`${fmtPrice(amount, { signed: true })} (${label}) — бесплатный депозит!`);
+  } else if (action === 'set-currency') {
+    if (state.spinning || state.upgradeSpinning) return;
+    const next = actEl.dataset.currency === 'stars' ? 'stars' : 'ton';
+    if (state.currency !== next) {
+      sound.tap();
+      state.currency = next;
+      saveState();
+      renderApp();
+    }
   } else if (action === 'set-db-rarity') {
     sound.tap();
     state.dbRarity = actEl.dataset.rarity || 'all';
