@@ -666,6 +666,15 @@ function renderUpgradeTab() {
   `;
 }
 
+function renderTrackSellPill(entry) {
+  if (!entry) return '';
+  const isSold = Boolean(state.soldWonUids[entry.uid]);
+  if (isSold) {
+    return `<span class="track-sold-badge">${icon('check', 13, '#4ade80')}Продано</span>`;
+  }
+  return `<button class="track-sell-btn" data-action="sell-won-one" data-uid="${esc(entry.uid)}">${icon('coins', 14, '#4ade80')}Продать ${fmtPrice(entry.gift.tonPrice, { signed: true })}</button>`;
+}
+
 function renderCaseModal() {
   const caseData = getStarterCases().find((c) => c.id === state.activeCaseId);
   if (!caseData) return '';
@@ -714,7 +723,8 @@ function renderCaseModal() {
           ${reelsToRender
             .map((reel, idx) => {
               const isResolved = !state.spinning && state.wonEntries.length === count && state.lastReels;
-              const resolvedWinner = isResolved ? state.wonEntries[idx]?.gift : null;
+              const resolvedEntry = isResolved ? state.wonEntries[idx] : null;
+              const resolvedWinner = resolvedEntry ? resolvedEntry.gift : null;
               const landedTop = resolvedWinner && isTopDrop(resolvedWinner, caseData);
               const resolvedCls = isResolved ? 'is-resolved' : '';
               const topCls = landedTop ? `is-top-landed ${getTopTierClass(resolvedWinner)}` : '';
@@ -724,6 +734,9 @@ function renderCaseModal() {
               <div class="roulette-sparks">${'<span></span>'.repeat(9)}</div>
               <div class="roulette-shockwave"></div>
               <div class="roulette-needle"></div>
+              <div class="roulette-track-sell-slot" id="roulette-sell-slot-${idx}">
+                ${isResolved ? renderTrackSellPill(resolvedEntry) : ''}
+              </div>
               <div class="roulette-track" id="roulette-track-${idx}" style="transform:translateX(-${offsetsToRender[idx]}px)">
                 ${reel
                   .map((g, cardIdx) =>
@@ -1307,10 +1320,12 @@ function startCaseSpin() {
   if (fastBtn) fastBtn.disabled = true;
   document.querySelectorAll('.qty-btn').forEach((b) => (b.disabled = true));
 
-  stages.forEach((st) => {
+  stages.forEach((st, idx) => {
     if (st) {
       st.classList.remove('is-resolved', 'is-top-anticipation', 'is-top-landed', 'top-tier-epic', 'top-tier-legendary', 'top-tier-mythic');
     }
+    const sellSlot = document.getElementById(`roulette-sell-slot-${idx}`);
+    if (sellSlot) sellSlot.innerHTML = '';
   });
 
   tracks.forEach((tr, idx) => {
@@ -1412,6 +1427,10 @@ function startCaseSpin() {
         }
         const cards = tr.querySelectorAll('.roulette-card');
         cards.forEach((c, cIdx) => c.classList.add(cIdx === WIN_INDEX ? 'is-winner' : 'is-dimmed'));
+        const sellSlot = document.getElementById(`roulette-sell-slot-${idx}`);
+        if (sellSlot && newEntries[idx]) {
+          sellSlot.innerHTML = renderTrackSellPill(newEntries[idx]);
+        }
         if (idx < count - 1) sound.tap();
       }
     });
@@ -1548,6 +1567,52 @@ function runUpgradeSpin() {
   upgradeRaf = requestAnimationFrame(animate);
 }
 
+function syncOpenCaseAfterSell() {
+  updateHeaderBalance();
+  const invBtn = document.getElementById('nav-inventory-btn');
+  if (invBtn) {
+    const badge = document.getElementById('nav-inv-count');
+    if (state.inventory.length > 0) {
+      if (badge) badge.textContent = String(state.inventory.length);
+      else invBtn.insertAdjacentHTML('beforeend', `<span class="tab-count" id="nav-inv-count">${state.inventory.length}</span>`);
+    } else if (badge) {
+      badge.remove();
+    }
+  }
+  const winSlot = document.getElementById('win-banner-slot');
+  if (winSlot) winSlot.innerHTML = renderWinBanner();
+  state.wonEntries.forEach((entry, idx) => {
+    const slot = document.getElementById(`roulette-sell-slot-${idx}`);
+    if (slot) slot.innerHTML = renderTrackSellPill(entry);
+  });
+  const caseData = getStarterCases().find((c) => c.id === state.activeCaseId);
+  const actionsWrap = document.getElementById('spin-actions-wrap');
+  if (caseData && actionsWrap) {
+    const count = caseData.priceTon === 0 ? 1 : state.openCount;
+    const totalCost = Number((caseData.priceTon * count).toFixed(2));
+    const cooldownLeft = caseData.priceTon === 0 ? getCooldownLeft() : 0;
+    const canAfford = caseData.priceTon === 0 ? cooldownLeft <= 0 : state.balance >= totalCost;
+    const spinBtnLabel =
+      caseData.priceTon === 0
+        ? cooldownLeft > 0
+          ? `${icon('clock', 17, '#fff')}Бесплатно через ${cooldownLeft}с`
+          : `${icon('sparkles', 17, '#fff')}Открыть БЕСПЛАТНО`
+        : !canAfford
+          ? `Недостаточно (${fmtPrice(totalCost)})`
+          : `${icon('sparkles', 17, '#fff')}Открыть ${count > 1 ? `x${count} ` : ''}за ${fmtPrice(totalCost)}`;
+    actionsWrap.innerHTML = `
+      ${
+        caseData.priceTon > 0 && state.balance < totalCost
+          ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
+          : ''
+      }
+      <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${caseData.priceTon === 0 && cooldownLeft > 0 ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${caseData.priceTon === 0 && cooldownLeft > 0 ? '0.65' : '1'}">
+        ${spinBtnLabel}
+      </button>
+    `;
+  }
+}
+
 document.addEventListener('click', (e) => {
   const tabEl = e.target.closest('[data-tab]');
   if (tabEl) {
@@ -1605,7 +1670,7 @@ document.addEventListener('click', (e) => {
     state.soldWonUids[uid] = true;
     saveState();
     sound.coin();
-    renderApp();
+    syncOpenCaseAfterSell();
     showToast(`Продано: ${entry.gift.name} (${fmtPrice(entry.gift.tonPrice, { signed: true })})`);
   } else if (action === 'sell-won-all') {
     const unsold = state.wonEntries.filter((x) => !state.soldWonUids[x.uid]);
@@ -1619,7 +1684,7 @@ document.addEventListener('click', (e) => {
     state.balance = Number((state.balance + sum).toFixed(2));
     saveState();
     sound.coin();
-    renderApp();
+    syncOpenCaseAfterSell();
     showToast(`Продано ${unsold.length} подарков за ${fmtPrice(sum, { fixed2: state.currency === 'ton', signed: true })}`);
   } else if (action === 'sell-item') {
     const uid = actEl.dataset.uid;

@@ -1067,6 +1067,68 @@ select {
   opacity: 0;
 }
 
+.roulette-track-sell-slot {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 16;
+  pointer-events: none;
+}
+
+.track-sell-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgba(9, 14, 28, 0.92);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(74, 222, 128, 0.52);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 18px rgba(34, 197, 94, 0.22);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  animation: popIn 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.track-sell-btn:hover {
+  transform: translateY(-2px);
+  background: rgba(22, 163, 74, 0.92);
+  border-color: #4ade80;
+  box-shadow: 0 10px 26px rgba(34, 197, 94, 0.38);
+}
+
+.track-sold-badge {
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  background: rgba(6, 78, 59, 0.85);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  color: #4ade80;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .roulette-track-sell-slot {
+    top: auto;
+    bottom: 8px;
+    right: 8px;
+    transform: none;
+  }
+  .track-sell-btn {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+}
+
 .roulette-needle::before,
 .roulette-needle::after {
   content: '';
