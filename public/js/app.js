@@ -527,6 +527,25 @@ function getUpgradeSelection() {
   return { sourceItem, targetCandidates, targetGift, winChance };
 }
 
+function renderUpgradePairVisual(sourceGift, targetGift) {
+  if (!sourceGift || !targetGift) return '';
+  const srcCfg = RARITY_CONFIG[sourceGift.rarity];
+  const tgtCfg = RARITY_CONFIG[targetGift.rarity];
+  return `
+    <div class="upgrade-mini-card" style="--mini-bg:${srcCfg.bg};--mini-border:${srcCfg.border}">
+      ${giftImgTag(sourceGift)}
+      <div class="upgrade-mini-name" title="${esc(sourceGift.name)}">${esc(sourceGift.name)}</div>
+      <div class="upgrade-mini-price">${fmtPrice(sourceGift.tonPrice)}</div>
+    </div>
+    <div class="upgrade-pair-arrow">${icon('arrowUpRight', 18, '#fbbf24')}</div>
+    <div class="upgrade-mini-card" style="--mini-bg:${tgtCfg.bg};--mini-border:${tgtCfg.color}">
+      ${giftImgTag(targetGift)}
+      <div class="upgrade-mini-name" title="${esc(targetGift.name)}" style="color:#fbbf24">${esc(targetGift.name)}</div>
+      <div class="upgrade-mini-price">${fmtPrice(targetGift.tonPrice)}</div>
+    </div>
+  `;
+}
+
 function renderUpgradeTab() {
   if (!state.inventory.length) {
     return `
@@ -592,7 +611,7 @@ function renderUpgradeTab() {
 
           ${
             sourceItem && targetGift
-              ? `<div id="upgrade-pair-label" style="font-size:12px;color:#cbd5e1;line-height:1.45"><strong>${esc(sourceItem.gift.name)}</strong> (${fmtPrice(sourceItem.gift.tonPrice)})<br/>→ <strong style="color:#fbbf24">${esc(targetGift.name)}</strong> (${fmtPrice(targetGift.tonPrice)})</div>`
+              ? `<div id="upgrade-pair-visual" class="upgrade-pair-visual">${renderUpgradePairVisual(sourceItem.gift, targetGift)}</div>`
               : ''
           }
 
@@ -639,17 +658,16 @@ function renderUpgradeTab() {
 
         <div class="upgrade-box">
           <div style="font-size:14px;font-weight:700;margin-bottom:12px">2. Выбери цель (${targetCandidates.length})</div>
-          <div class="contents-grid" style="max-height:390px;overflow-y:auto;padding-right:4px">
+          <div id="upgrade-targets-grid" class="contents-grid" style="max-height:420px;overflow-y:auto;padding-right:4px">
             ${
               targetCandidates.length === 0
                 ? `<div style="grid-column:1/-1;padding:24px;text-align:center;color:#94a3b8;font-size:13px">Этот подарок уже топовый — выше него целей нет!</div>`
                 : targetCandidates
-                    .slice(0, 48)
                     .map((gift) => {
                       const active = targetGift?.id === gift.id;
                       const rCfg = RARITY_CONFIG[gift.rarity];
                       return `
-                        <button class="gift-tile" data-action="select-upg-target" data-gift-id="${esc(gift.id)}" style="--tile-border:${active ? '#f59e0b' : rCfg.border};--tile-bg:${rCfg.bg};outline:${active ? '2px solid #f59e0b' : 'none'}">
+                        <button class="gift-tile ${active ? 'is-selected-target' : ''}" data-action="select-upg-target" data-gift-id="${esc(gift.id)}" style="--tile-border:${active ? '#f59e0b' : rCfg.border};--tile-bg:${rCfg.bg};outline:${active ? '2px solid #f59e0b' : 'none'}">
                           <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${calcUpgradeChance(sourceItem.gift.tonPrice, gift.tonPrice)}%</span>
                           ${giftImgTag(gift)}
                           <div class="gift-tile-name">${esc(gift.name)}</div>
@@ -1156,14 +1174,15 @@ function bindDynamicInputs() {
           if (multEl) multEl.textContent = `x${(best.tonPrice / sourceItem.gift.tonPrice).toFixed(2)}`;
           const sliderVal = document.getElementById('upgrade-slider-val');
           if (sliderVal) sliderVal.textContent = `${Math.round(actualChance)}%`;
-          const pairEl = document.getElementById('upgrade-pair-label');
+          const pairEl = document.getElementById('upgrade-pair-visual');
           if (pairEl) {
-            pairEl.innerHTML = `<strong>${esc(sourceItem.gift.name)}</strong> (${fmtPrice(sourceItem.gift.tonPrice)})<br/>→ <strong style="color:#fbbf24">${esc(best.name)}</strong> (${fmtPrice(best.tonPrice)})`;
+            pairEl.innerHTML = renderUpgradePairVisual(sourceItem.gift, best);
           }
           return;
         }
       }
       renderApp();
+      scrollSelectedTargetIntoView();
     };
     chanceSlider.addEventListener('input', () => syncSlider(false));
     chanceSlider.addEventListener('change', () => syncSlider(true));
@@ -1567,6 +1586,15 @@ function runUpgradeSpin() {
   upgradeRaf = requestAnimationFrame(animate);
 }
 
+function scrollSelectedTargetIntoView() {
+  const grid = document.getElementById('upgrade-targets-grid');
+  const active = grid?.querySelector('.is-selected-target');
+  if (grid && active) {
+    const top = active.offsetTop - grid.offsetTop - grid.clientHeight / 2 + active.clientHeight / 2;
+    grid.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }
+}
+
 function syncOpenCaseAfterSell() {
   updateHeaderBalance();
   const invBtn = document.getElementById('nav-inventory-btn');
@@ -1777,6 +1805,7 @@ document.addEventListener('click', (e) => {
     }
     state.upgradeResult = null;
     renderApp();
+    scrollSelectedTargetIntoView();
   } else if (action === 'run-upgrade') {
     runUpgradeSpin();
   }
