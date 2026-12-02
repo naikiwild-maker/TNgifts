@@ -7,9 +7,9 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js?v=8';
-import { sound } from './sound.js?v=8';
-import { icon } from './icons.js?v=8';
+} from './data.js?v=9';
+import { sound } from './sound.js?v=9';
+import { icon } from './icons.js?v=9';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -57,6 +57,7 @@ const state = {
   upgradeSourceUid: null,
   upgradeTargetId: null,
   upgradeChancePreset: null,
+  upgradeAddedTon: 0,
   upgradeSpinning: false,
   upgradeRotation: 0,
   upgradeResult: null,
@@ -515,10 +516,19 @@ function calcUpgradeChance(sourcePrice, targetPrice) {
   return Math.max(2, Math.min(78, Number(raw.toFixed(2))));
 }
 
+function getMaxUpgradeAdd(sourcePrice, targetPrice) {
+  if (!sourcePrice || !targetPrice) return 0;
+  const maxBet = (targetPrice * 78) / 92;
+  const maxNeeded = Math.max(0, maxBet - sourcePrice);
+  return Math.max(0, Number(Math.min(state.balance, maxNeeded).toFixed(2)));
+}
+
 function getUpgradeSelection() {
   const sourceItem =
     state.inventory.find((x) => x.uid === state.upgradeSourceUid) || state.inventory[0] || null;
-  if (!sourceItem) return { sourceItem: null, targetCandidates: [], targetGift: null, winChance: 0 };
+  if (!sourceItem) {
+    return { sourceItem: null, targetCandidates: [], targetGift: null, addedTon: 0, maxAdd: 0, effectiveBet: 0, winChance: 0 };
+  }
 
   const minPrice = Math.max(sourceItem.gift.tonPrice * 1.15, sourceItem.gift.tonPrice + 0.15);
   const targetCandidates = getGifts()
@@ -538,12 +548,16 @@ function getUpgradeSelection() {
       targetGift = targetCandidates[0];
     }
   }
-  const winChance = targetGift ? calcUpgradeChance(sourceItem.gift.tonPrice, targetGift.tonPrice) : 0;
 
-  return { sourceItem, targetCandidates, targetGift, winChance };
+  const maxAdd = targetGift ? getMaxUpgradeAdd(sourceItem.gift.tonPrice, targetGift.tonPrice) : 0;
+  const addedTon = Math.max(0, Math.min(Number(state.upgradeAddedTon) || 0, maxAdd));
+  const effectiveBet = Number((sourceItem.gift.tonPrice + addedTon).toFixed(2));
+  const winChance = targetGift ? calcUpgradeChance(effectiveBet, targetGift.tonPrice) : 0;
+
+  return { sourceItem, targetCandidates, targetGift, addedTon, maxAdd, effectiveBet, winChance };
 }
 
-function renderUpgradePairVisual(sourceGift, targetGift) {
+function renderUpgradePairVisual(sourceGift, targetGift, addedTon = 0) {
   if (!sourceGift || !targetGift) return '';
   const srcCfg = RARITY_CONFIG[sourceGift.rarity];
   const tgtCfg = RARITY_CONFIG[targetGift.rarity];
@@ -551,7 +565,7 @@ function renderUpgradePairVisual(sourceGift, targetGift) {
     <div class="upgrade-mini-card" style="--mini-bg:${srcCfg.bg};--mini-border:${srcCfg.border}">
       ${giftImgTag(sourceGift)}
       <div class="upgrade-mini-name" title="${esc(sourceGift.name)}">${esc(sourceGift.name)}</div>
-      <div class="upgrade-mini-price">${fmtPrice(sourceGift.tonPrice)}</div>
+      <div class="upgrade-mini-price">${fmtPrice(sourceGift.tonPrice)}${addedTon > 0 ? ` <span style="color:#4ade80">${fmtPrice(addedTon, { signed: true })}</span>` : ''}</div>
     </div>
     <div class="upgrade-pair-arrow">${icon('arrowUpRight', 18, '#fbbf24')}</div>
     <div class="upgrade-mini-card" style="--mini-bg:${tgtCfg.bg};--mini-border:${tgtCfg.color}">
@@ -574,10 +588,11 @@ function renderUpgradeTab() {
     `;
   }
 
-  const { sourceItem, targetCandidates, targetGift, winChance } = getUpgradeSelection();
+  const { sourceItem, targetCandidates, targetGift, addedTon, maxAdd, effectiveBet, winChance } = getUpgradeSelection();
   const radius = 84;
   const circumference = 2 * Math.PI * radius;
   const greenLength = (winChance / 100) * circumference;
+  const sliderStep = maxAdd >= 20 ? 0.5 : maxAdd >= 2 ? 0.1 : 0.01;
 
   return `
     <div>
@@ -621,13 +636,13 @@ function renderUpgradeTab() {
             </svg>
             <div style="position:absolute;display:flex;flex-direction:column;align-items:center;pointer-events:none">
               <strong id="upgrade-pct-label" style="font-size:28px;font-weight:800;color:#4ade80">${winChance}%</strong>
-              ${sourceItem && targetGift ? `<span id="upgrade-mult-label" style="font-size:11px;color:#94a3b8">x${(targetGift.tonPrice / sourceItem.gift.tonPrice).toFixed(2)}</span>` : ''}
+              ${sourceItem && targetGift ? `<span id="upgrade-mult-label" style="font-size:11px;color:#94a3b8">x${(targetGift.tonPrice / effectiveBet).toFixed(2)}</span>` : ''}
             </div>
           </div>
 
           ${
             sourceItem && targetGift
-              ? `<div id="upgrade-pair-visual" class="upgrade-pair-visual">${renderUpgradePairVisual(sourceItem.gift, targetGift)}</div>`
+              ? `<div id="upgrade-pair-visual" class="upgrade-pair-visual">${renderUpgradePairVisual(sourceItem.gift, targetGift, addedTon)}</div>`
               : ''
           }
 
@@ -646,18 +661,26 @@ function renderUpgradeTab() {
                 )
                 .join('')}
             </div>
-            <div class="chance-slider-row">
-              <span style="font-size:11px;color:#94a3b8">Шанс:</span>
+            <div class="upgrade-balance-box">
+              <div class="upgrade-bal-head">
+                <span style="color:#94a3b8">Добавить с баланса:</span>
+                <span id="upgrade-add-val" class="upgrade-bal-val">${addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : fmtPrice(0)}</span>
+              </div>
               <input
-                id="upgrade-chance-slider"
+                id="upgrade-add-slider"
                 type="range"
-                min="3"
-                max="75"
-                step="1"
-                value="${Math.round(winChance || 50)}"
-                ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
+                min="0"
+                max="${maxAdd}"
+                step="${sliderStep}"
+                value="${addedTon}"
+                ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}
               />
-              <strong id="upgrade-slider-val" style="font-size:12px;color:#4ade80;min-width:38px;text-align:right">${Math.round(winChance)}%</strong>
+              <div class="upgrade-bal-presets">
+                <button class="upgrade-bal-btn" data-action="set-upg-add" data-ratio="0" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>Сброс</button>
+                <button class="upgrade-bal-btn" data-action="set-upg-add" data-ratio="0.25" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>25%</button>
+                <button class="upgrade-bal-btn" data-action="set-upg-add" data-ratio="0.5" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>50%</button>
+                <button class="upgrade-bal-btn" data-action="set-upg-add" data-ratio="1" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>Макс</button>
+              </div>
             </div>
           </div>
 
@@ -684,7 +707,7 @@ function renderUpgradeTab() {
                       const rCfg = RARITY_CONFIG[gift.rarity];
                       return `
                         <button class="gift-tile ${active ? 'is-selected-target' : ''}" data-action="select-upg-target" data-gift-id="${esc(gift.id)}" style="--tile-border:${active ? '#f59e0b' : rCfg.border};--tile-bg:${rCfg.bg};outline:${active ? '2px solid #f59e0b' : 'none'}">
-                          <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${calcUpgradeChance(sourceItem.gift.tonPrice, gift.tonPrice)}%</span>
+                          <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${calcUpgradeChance(effectiveBet, gift.tonPrice)}%</span>
                           ${giftImgTag(gift)}
                           <div class="gift-tile-name">${esc(gift.name)}</div>
                           <div class="gift-tile-price">${fmtPrice(gift.tonPrice)}</div>
@@ -1164,44 +1187,32 @@ function bindDynamicInputs() {
     });
   }
 
-  const chanceSlider = document.getElementById('upgrade-chance-slider');
-  if (chanceSlider) {
-    const syncSlider = (shouldRerender) => {
+  const addSlider = document.getElementById('upgrade-add-slider');
+  if (addSlider) {
+    const syncAddSlider = (shouldRerender) => {
       if (state.upgradeSpinning) return;
-      const desired = Number(chanceSlider.value);
-      state.upgradeChancePreset = desired;
-      const { sourceItem, targetCandidates } = getUpgradeSelection();
-      if (sourceItem && targetCandidates.length) {
-        const best = targetCandidates.reduce((b, g) => {
-          const cb = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, b.tonPrice) - desired);
-          const cc = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, g.tonPrice) - desired);
-          return cc < cb ? g : b;
-        }, targetCandidates[0]);
-        state.upgradeTargetId = best.id;
-
+      state.upgradeAddedTon = Number(addSlider.value) || 0;
+      const { sourceItem, targetGift, addedTon, effectiveBet, winChance } = getUpgradeSelection();
+      if (sourceItem && targetGift) {
         if (!shouldRerender) {
-          const actualChance = calcUpgradeChance(sourceItem.gift.tonPrice, best.tonPrice);
           const circ = 2 * Math.PI * 84;
           const arc = document.getElementById('upgrade-green-arc');
-          if (arc) arc.setAttribute('stroke-dasharray', `${(actualChance / 100) * circ} ${circ}`);
+          if (arc) arc.setAttribute('stroke-dasharray', `${(winChance / 100) * circ} ${circ}`);
           const pctEl = document.getElementById('upgrade-pct-label');
-          if (pctEl) pctEl.textContent = `${actualChance}%`;
+          if (pctEl) pctEl.textContent = `${winChance}%`;
           const multEl = document.getElementById('upgrade-mult-label');
-          if (multEl) multEl.textContent = `x${(best.tonPrice / sourceItem.gift.tonPrice).toFixed(2)}`;
-          const sliderVal = document.getElementById('upgrade-slider-val');
-          if (sliderVal) sliderVal.textContent = `${Math.round(actualChance)}%`;
+          if (multEl) multEl.textContent = `x${(targetGift.tonPrice / effectiveBet).toFixed(2)}`;
+          const addValEl = document.getElementById('upgrade-add-val');
+          if (addValEl) addValEl.textContent = addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : fmtPrice(0);
           const pairEl = document.getElementById('upgrade-pair-visual');
-          if (pairEl) {
-            pairEl.innerHTML = renderUpgradePairVisual(sourceItem.gift, best);
-          }
+          if (pairEl) pairEl.innerHTML = renderUpgradePairVisual(sourceItem.gift, targetGift, addedTon);
           return;
         }
       }
       renderApp();
-      scrollSelectedTargetIntoView();
     };
-    chanceSlider.addEventListener('input', () => syncSlider(false));
-    chanceSlider.addEventListener('change', () => syncSlider(true));
+    addSlider.addEventListener('input', () => syncAddSlider(false));
+    addSlider.addEventListener('change', () => syncAddSlider(true));
   }
 
   const promoForm = document.getElementById('promo-form');
@@ -1548,8 +1559,14 @@ function startCaseSpin() {
 let upgradeRaf = null;
 function runUpgradeSpin() {
   if (state.upgradeSpinning) return;
-  const { sourceItem, targetGift, winChance } = getUpgradeSelection();
+  const { sourceItem, targetGift, addedTon, winChance } = getUpgradeSelection();
   if (!sourceItem || !targetGift) return;
+  if (addedTon > state.balance) return;
+
+  if (addedTon > 0) {
+    state.balance = Number(Math.max(0, state.balance - addedTon).toFixed(2));
+    saveState();
+  }
 
   state.upgradeSpinning = true;
   state.upgradeResult = null;
@@ -1590,6 +1607,7 @@ function runUpgradeSpin() {
       upgradeRaf = requestAnimationFrame(animate);
     } else {
       state.upgradeSpinning = false;
+      state.upgradeAddedTon = 0;
       state.upgradeRotation = targetAngle;
       state.inventory = state.inventory.filter((x) => x.uid !== sourceItem.uid);
       if (isWin) {
@@ -1814,6 +1832,7 @@ document.addEventListener('click', (e) => {
     sound.tap();
     state.upgradeSourceUid = actEl.dataset.uid;
     state.upgradeTargetId = null;
+    state.upgradeAddedTon = 0;
     state.upgradeResult = null;
     renderApp();
   } else if (action === 'select-upg-target') {
@@ -1828,6 +1847,7 @@ document.addEventListener('click', (e) => {
     sound.tap();
     const desired = Number(actEl.dataset.chance || 50);
     state.upgradeChancePreset = desired;
+    state.upgradeAddedTon = 0;
     const { sourceItem, targetCandidates } = getUpgradeSelection();
     if (sourceItem && targetCandidates.length) {
       const best = targetCandidates.reduce((b, g) => {
@@ -1840,6 +1860,14 @@ document.addEventListener('click', (e) => {
     state.upgradeResult = null;
     renderApp();
     scrollSelectedTargetIntoView();
+  } else if (action === 'set-upg-add') {
+    if (state.upgradeSpinning) return;
+    sound.tap();
+    const ratio = Number(actEl.dataset.ratio || 0);
+    const { maxAdd } = getUpgradeSelection();
+    state.upgradeAddedTon = ratio <= 0 ? 0 : Number((maxAdd * ratio).toFixed(2));
+    state.upgradeResult = null;
+    renderApp();
   } else if (action === 'run-upgrade') {
     runUpgradeSpin();
   }
