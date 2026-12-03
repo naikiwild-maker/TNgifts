@@ -1565,11 +1565,18 @@ select {
   outline: none;
 }
 
-/* Upgrade Arena — Precision Obsidian Stage */
-.upgrade-shell {
-  display: flex;
-  flex-direction: column;
+/* Upgrade Arena — Ergonomic Single-Screen Obsidian Cockpit */
+.upgrade-cockpit {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 280px;
+  grid-template-areas: 'inventory stage targets';
   gap: 16px;
+  align-items: stretch;
+}
+
+.upgrade-mob-switcher {
+  display: none;
+  grid-area: switcher;
 }
 
 .upgrade-empty-card {
@@ -1608,33 +1615,39 @@ select {
 }
 
 .upgrade-stage {
+  grid-area: stage;
   background: linear-gradient(180deg, rgba(13, 19, 34, 0.94) 0%, rgba(8, 12, 22, 0.98) 100%);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  border-radius: 24px;
-  padding: 26px 26px 22px;
+  border-radius: 22px;
+  padding: 20px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 506px;
 }
 
 .upgrade-duel-row {
   display: grid;
-  grid-template-columns: 1fr 248px 1fr;
+  grid-template-columns: minmax(0, 1fr) 208px minmax(0, 1fr);
   grid-template-areas: 'source dial target';
-  align-items: center;
-  gap: 24px;
+  align-items: stretch;
+  gap: 14px;
 }
 
 .upgrade-slot {
   position: relative;
   background: rgba(255, 255, 255, 0.02);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 18px;
-  padding: 16px 18px;
+  border-radius: 16px;
+  padding: 13px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   height: 100%;
+  cursor: pointer;
 }
 
 .upgrade-slot.is-source {
@@ -1684,15 +1697,15 @@ select {
 
 .upgrade-pedestal {
   position: relative;
-  height: 114px;
+  height: 92px;
   display: grid;
   place-items: center;
 }
 
 .upgrade-pedestal-glow {
   position: absolute;
-  width: 96px;
-  height: 96px;
+  width: 80px;
+  height: 80px;
   border-radius: 50%;
   background: radial-gradient(circle, var(--slot-accent, #38bdf8) 0%, transparent 72%);
   opacity: 0.16;
@@ -1706,8 +1719,8 @@ select {
 
 .upgrade-slot-img {
   position: relative;
-  width: 88px;
-  height: 88px;
+  width: 74px;
+  height: 74px;
   object-fit: contain;
   filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.55));
   transition: transform 0.2s ease;
@@ -1768,9 +1781,9 @@ select {
 .upgrade-dial-wrap {
   grid-area: dial;
   position: relative;
-  width: 240px;
-  height: 240px;
-  margin: 0 auto;
+  width: 204px;
+  height: 204px;
+  margin: auto;
   display: grid;
   place-items: center;
 }
@@ -1792,7 +1805,7 @@ select {
 }
 
 .upgrade-dial-kicker {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1800,7 +1813,7 @@ select {
 }
 
 .upgrade-dial-pct {
-  font-size: 31px;
+  font-size: 27px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: #f8fafc;
@@ -1810,7 +1823,7 @@ select {
 
 .upgrade-dial-mult {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: #34d399;
   font-variant-numeric: tabular-nums;
@@ -1818,20 +1831,12 @@ select {
 
 /* Integrated Control Bar */
 .upgrade-controls-bar {
-  margin-top: 22px;
-  padding-top: 18px;
+  margin-top: 16px;
+  padding-top: 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
-  display: grid;
-  grid-template-columns: 1fr 224px;
-  gap: 18px;
-  align-items: end;
-}
-
-.upgrade-controls-main {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-width: 0;
 }
 
 .upgrade-chance-bar {
@@ -2043,22 +2048,25 @@ select {
   color: #fb7185;
 }
 
-/* Bottom Selection Dock */
-.upgrade-dock-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-
+/* Cockpit Side Panels */
 .upgrade-dock-panel {
   background: rgba(10, 15, 28, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 20px;
-  padding: 16px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
+  height: 506px;
+}
+
+.upgrade-dock-panel.is-inventory {
+  grid-area: inventory;
+}
+
+.upgrade-dock-panel.is-targets {
+  grid-area: targets;
 }
 
 .upgrade-dock-head {
@@ -2069,7 +2077,7 @@ select {
 }
 
 .upgrade-dock-head h3 {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--text-main);
 }
@@ -2087,9 +2095,11 @@ select {
 
 .upgrade-items-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 9px;
-  max-height: 360px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  align-content: start;
   overflow-y: auto;
   padding-right: 4px;
 }
@@ -2233,52 +2243,58 @@ select {
   display: none;
 }
 
-/* Tablet & Mobile Upgrade Reorder */
-@media (max-width: 900px) {
+/* Tablet & Mobile Upgrade Cockpit */
+@media (max-width: 1079px) {
+  .upgrade-cockpit {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      'stage'
+      'switcher'
+      'targets';
+    gap: 12px;
+  }
   .upgrade-stage {
+    min-height: auto;
     padding: 16px 14px;
     border-radius: 20px;
   }
-  .upgrade-duel-row {
+  .upgrade-mob-switcher {
+    display: grid;
     grid-template-columns: 1fr 1fr;
-    grid-template-areas:
-      'dial dial'
-      'source target';
-    gap: 12px;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 14px;
+    background: rgba(10, 15, 28, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.07);
   }
-  .upgrade-dial-wrap {
-    width: 196px;
-    height: 196px;
+  .upgrade-mob-tab {
+    height: 38px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-muted);
+    transition: background 0.15s ease, color 0.15s ease;
   }
-  .upgrade-dial-pct {
-    font-size: 26px;
+  .upgrade-mob-tab.active {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-main);
   }
-  .upgrade-slot {
-    padding: 12px;
-    border-radius: 15px;
+  .upgrade-dock-panel.is-inventory,
+  .upgrade-dock-panel.is-targets {
+    display: none;
+    height: auto;
   }
-  .upgrade-slot-top {
-    gap: 4px;
+  .upgrade-dock-panel.is-mob-active {
+    display: flex;
+    grid-area: targets;
   }
-  .upgrade-slot-tag {
-    font-size: 9.5px;
-  }
-  .upgrade-slot-price,
-  .upgrade-profit-pill {
-    font-size: 10px;
-  }
-  .upgrade-pedestal {
-    height: 82px;
-  }
-  .upgrade-slot-img {
-    width: 68px;
-    height: 68px;
-  }
-  .upgrade-controls-bar {
-    grid-template-columns: 1fr;
-    gap: 12px;
-    margin-top: 16px;
-    padding-top: 14px;
+  .upgrade-items-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-height: 290px;
   }
   .upgrade-boost-bar {
     flex-wrap: wrap;
@@ -2297,13 +2313,86 @@ select {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
   }
-  .upgrade-dock-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .upgrade-stage {
+    padding: 13px 11px;
+    border-radius: 18px;
   }
-  .upgrade-items-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    max-height: 245px;
+  .upgrade-duel-row {
+    grid-template-columns: minmax(0, 1fr) 136px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .upgrade-dial-wrap {
+    width: 136px;
+    height: 136px;
+  }
+  .upgrade-dial-kicker {
+    font-size: 8.5px;
+  }
+  .upgrade-dial-pct {
+    font-size: 20px;
+  }
+  .upgrade-dial-mult {
+    font-size: 10px;
+  }
+  .upgrade-slot {
+    padding: 8px 7px;
+    border-radius: 13px;
+    gap: 4px;
+    text-align: center;
+  }
+  .upgrade-slot-top {
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .upgrade-slot-tag {
+    font-size: 8.5px;
+  }
+  .upgrade-slot-price,
+  .upgrade-profit-pill,
+  .upgrade-target-price {
+    font-size: 9.5px;
+  }
+  .upgrade-profit-pill {
+    padding: 1px 6px;
+  }
+  .upgrade-pedestal {
+    height: 54px;
+  }
+  .upgrade-slot-img {
+    width: 46px;
+    height: 46px;
+  }
+  .upgrade-slot-name {
+    font-size: 10.5px;
+  }
+  .upgrade-slot-sub {
+    font-size: 9.5px;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+  }
+  .upgrade-controls-bar {
+    margin-top: 12px;
+    padding-top: 11px;
+    gap: 8px;
+  }
+  .upgrade-chance-bar {
+    gap: 6px;
+  }
+  .upgrade-segmented {
+    min-width: 0;
+  }
+  .upgrade-custom-field input {
+    width: 60px;
+    font-size: 11.5px;
+  }
+  .btn-upgrade-go {
+    height: 44px;
+    font-size: 13.5px;
   }
 }
 
