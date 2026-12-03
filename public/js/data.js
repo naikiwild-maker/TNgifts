@@ -52,8 +52,8 @@ let starterCases = [];
 
 export async function loadGiftsDatabase() {
   const [res, mRes] = await Promise.all([
-    fetch('./data/gifts-db.json?v=17'),
-    fetch('./data/models-catalog.json?v=17'),
+    fetch('./data/gifts-db.json?v=18'),
+    fetch('./data/models-catalog.json?v=18'),
   ]);
   if (!res.ok) throw new Error('Не удалось загрузить базу подарков');
   giftsList = await res.json();

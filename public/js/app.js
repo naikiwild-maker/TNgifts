@@ -9,9 +9,9 @@ import {
   getItemChance,
   getModelsForGift,
   getTotalModelsCount,
-} from './data.js?v=17';
-import { sound } from './sound.js?v=17';
-import { icon } from './icons.js?v=17';
+} from './data.js?v=18';
+import { sound } from './sound.js?v=18';
+import { icon } from './icons.js?v=18';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -88,8 +88,8 @@ function esc(str) {
     .replaceAll("'", '&#39;');
 }
 
-function giftImgTag(gift, extraClass = '', extraStyle = '') {
-  return `<img src="${esc(gift.image)}" alt="${esc(gift.name)}" class="${extraClass}" style="${extraStyle}" loading="lazy" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(gift.fallbackImage)}';}" />`;
+function giftImgTag(gift, extraClass = '', extraStyle = '', eager = false) {
+  return `<img src="${esc(gift.image)}" alt="${esc(gift.name)}" class="${extraClass}" style="${extraStyle}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(gift.fallbackImage)}';}" />`;
 }
 
 function fmtPrice(tonAmount, { fixed2 = false, signed = false } = {}) {
@@ -983,7 +983,7 @@ function renderCaseModal() {
                 return `
                   <div class="gift-tile" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg}">
                     <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
-                    ${giftImgTag(gift)}
+                    ${giftImgTag(gift, '', '', true)}
                     <div class="gift-tile-name">${esc(gift.name)}</div>
                     <div class="gift-tile-price">${fmtPrice(gift.tonPrice)}</div>
                     <div class="gift-tile-meta" style="color:#4ade80;font-weight:700">Шанс ${getItemChance(caseData, weight)}%</div>
@@ -1003,7 +1003,7 @@ function renderRouletteCard(gift, extraClass = '') {
   return `
     <div class="roulette-card ${extraClass}" style="background:${rCfg.bg};border-color:${extraClass === 'is-winner' ? rCfg.color : rCfg.border};--win-glow:${rCfg.glow};box-shadow:inset 0 0 18px ${rCfg.glow}">
       <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
-      ${giftImgTag(gift)}
+      ${giftImgTag(gift, '', '', true)}
       <div style="width:100%">
         <div class="roulette-card-name">${esc(gift.name)}</div>
         <div class="roulette-card-price">${fmtPrice(gift.tonPrice)}</div>
@@ -1937,6 +1937,13 @@ document.addEventListener('click', (e) => {
     state.soldWonUids = {};
     state.lastReels = null;
     state.lastTrackOffsets = null;
+    const c = getStarterCases().find((x) => x.id === state.activeCaseId);
+    if (c) {
+      c.items.forEach(({ gift }) => {
+        const img = new Image();
+        img.src = gift.image;
+      });
+    }
     renderApp();
   } else if (action === 'close-case') {
     if (state.spinning) return;
