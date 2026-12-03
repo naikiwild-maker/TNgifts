@@ -390,6 +390,31 @@ export const CASE_EMBLEMS = [
 
 export const CASE_BADGES = ['CUSTOM', 'TOP', 'LUCK', 'VIP', 'HOT', 'MEME'];
 
+export function calcSmartCaseWeights(gifts) {
+  if (!gifts || !gifts.length) return [];
+  const prices = gifts.map((g) => Math.max(0.1, Number(g?.tonPrice) || 1));
+  const sorted = [...prices].sort((a, b) => a - b);
+  const minP = sorted[0];
+  const anchorP = sorted[Math.floor((sorted.length - 1) * 0.4)] || minP;
+  const raw = prices.map((p) => {
+    const relMin = Math.max(1, p / Math.max(0.1, minP));
+    const relAnchor = Math.max(1, p / Math.max(0.2, anchorP));
+    let w = 100 / Math.pow(relMin, 0.85);
+    if (relAnchor > 3.5) {
+      w /= Math.pow(relAnchor / 3.5, 1.35);
+    }
+    return w;
+  });
+  const total = raw.reduce((a, b) => a + b, 0) || 1;
+  return raw.map((w) => Number(Math.max(0.01, (w / total) * 100).toFixed(2)));
+}
+
+export function calcAutoCasePrice(resolvedItems) {
+  const totalW = resolvedItems.reduce((s, x) => s + x.weight, 0);
+  const ev = totalW > 0 ? resolvedItems.reduce((s, x) => s + (x.weight / totalW) * x.gift.tonPrice, 0) : 0;
+  return Math.max(0.5, Number((ev * 0.98).toFixed(2)));
+}
+
 export function hydrateCustomCase(raw) {
   if (!raw || !Array.isArray(raw.items)) return null;
   const resolvedItems = raw.items
@@ -398,13 +423,11 @@ export function hydrateCustomCase(raw) {
       const w = Array.isArray(it) ? it[1] : it.weight;
       const gift = byId[gid];
       if (!gift) return null;
-      return { gift, weight: Math.max(0.05, Number(w) || 1) };
+      return { gift, weight: Math.max(0.01, Number(w) || 1) };
     })
     .filter(Boolean);
   if (resolvedItems.length < 2) return null;
-  const totalW = resolvedItems.reduce((s, x) => s + x.weight, 0);
-  const ev = totalW > 0 ? resolvedItems.reduce((s, x) => s + (x.weight / totalW) * x.gift.tonPrice, 0) : 0;
-  const fairPriceTon = Math.max(0.5, Number((ev / 0.93).toFixed(2)));
+  const fairPriceTon = calcAutoCasePrice(resolvedItems);
   const bestGift = [...resolvedItems].sort((a, b) => b.gift.tonPrice - a.gift.tonPrice)[0].gift;
   return {
     id: String(raw.id || `user-${raw.createdAt || Date.now()}`),

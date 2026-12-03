@@ -14,15 +14,17 @@ import {
   CASE_PATTERNS,
   CASE_EMBLEMS,
   CASE_BADGES,
+  calcSmartCaseWeights,
+  calcAutoCasePrice,
   hydrateCustomCase,
   encodeCaseShareToken,
   decodeCaseShareToken,
   loadCommunityCases,
   publishCommunityCaseToServer,
   deleteCommunityCaseFromServer,
-} from './data.js?v=27';
-import { sound } from './sound.js?v=27';
-import { icon } from './icons.js?v=27';
+} from './data.js?v=28';
+import { sound } from './sound.js?v=28';
+import { icon } from './icons.js?v=28';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
@@ -247,16 +249,23 @@ function saveLocalCustomCases(rawList, myIds) {
   }
 }
 
+function applySmartWeightsToDraft(draft) {
+  if (!draft || !Array.isArray(draft.items) || !draft.items.length) return;
+  const gifts = draft.items.map((it) => getGiftById(it.giftId)).filter(Boolean);
+  if (gifts.length !== draft.items.length) return;
+  const weights = calcSmartCaseWeights(gifts);
+  draft.items = draft.items.map((it, idx) => ({ ...it, weight: weights[idx] ?? it.weight }));
+}
+
 function createDefaultBuilderDraft() {
-  const defaultItems = ['Plush Pepe', "Durov's Cap", 'Precious Peach', 'Scared Cat', 'Instant Ramen', 'Snoop Dogg']
-    .map((n, idx) => {
+  const defaultItems = ['Trophy', 'Coconut Cocktail', 'Snoop Dogg', 'Vampire Coffin', 'Eternal Rose', 'Heroic Helmet', "Durov's Cap", 'Plush Pepe']
+    .map((n) => {
       const g = getGiftByName(n);
       if (!g) return null;
-      const weights = [0.2, 1.2, 2.5, 4, 48, 44.1];
-      return { giftId: g.id, weight: weights[idx] || 10 };
+      return { giftId: g.id, weight: 10 };
     })
     .filter(Boolean);
-  return {
+  const draft = {
     name: '',
     author: '@player',
     subtitle: '',
@@ -267,26 +276,33 @@ function createDefaultBuilderDraft() {
     emblem: 'crown',
     search: '',
     quickFilter: 'all', // 'all' | 'poop' | 'top' | 'cheap'
+    autoWeights: true,
     items: defaultItems,
   };
+  applySmartWeightsToDraft(draft);
+  return draft;
 }
 
 function getBuilderMetrics() {
   const b = state.caseBuilder;
-  if (!b) return { resolved: [], totalW: 0, ev: 0, autoPriceTon: 5, finalPriceTon: 5, rtpPct: 93 };
+  if (!b) return { resolved: [], totalW: 0, ev: 0, autoPriceTon: 5, finalPriceTon: 5, rtpPct: 102, profitChance: 25 };
   const resolved = (b.items || [])
     .map((it) => {
       const gift = getGiftById(it.giftId);
       if (!gift) return null;
-      return { gift, giftId: gift.id, weight: Math.max(0.05, Number(it.weight) || 1) };
+      return { gift, giftId: gift.id, weight: Math.max(0.01, Number(it.weight) || 1) };
     })
     .filter(Boolean);
   const totalW = resolved.reduce((s, x) => s + x.weight, 0);
   const ev = totalW > 0 ? resolved.reduce((s, x) => s + (x.weight / totalW) * x.gift.tonPrice, 0) : 0;
-  const autoPriceTon = Math.max(0.5, Number((ev / 0.93).toFixed(2)));
+  const autoPriceTon = calcAutoCasePrice(resolved);
   const finalPriceTon = autoPriceTon;
-  const rtpPct = finalPriceTon > 0 ? (ev / finalPriceTon) * 100 : 93;
-  return { resolved, totalW, ev, autoPriceTon, finalPriceTon, rtpPct };
+  const rtpPct = finalPriceTon > 0 ? (ev / finalPriceTon) * 100 : 102;
+  const profitChance =
+    totalW > 0
+      ? (resolved.reduce((s, x) => s + (x.gift.tonPrice >= finalPriceTon ? x.weight : 0), 0) / totalW) * 100
+      : 0;
+  return { resolved, totalW, ev, autoPriceTon, finalPriceTon, rtpPct, profitChance };
 }
 
 function buildCasePreviewObject() {
@@ -1434,7 +1450,7 @@ function renderCaseBuilderModal() {
   if (!state.showCaseBuilder) return '';
   if (!state.caseBuilder) state.caseBuilder = createDefaultBuilderDraft();
   const b = state.caseBuilder;
-  const { resolved, totalW, ev, autoPriceTon, finalPriceTon, rtpPct } = getBuilderMetrics();
+  const { resolved, totalW, ev, autoPriceTon, finalPriceTon, rtpPct, profitChance } = getBuilderMetrics();
   const previewCase = buildCasePreviewObject();
 
   return `
@@ -1554,9 +1570,12 @@ function renderCaseBuilderModal() {
             </div>
 
             <div class="cb-selected-box">
-              <div class="cb-picker-head">
+              <div class="cb-picker-head" style="gap:8px;flex-wrap:wrap">
                 <span class="cb-label" style="margin:0">Содержимое кейса (${resolved.length}/20)</span>
-                <span id="cb-rtp-summary" style="font-size:11px;color:#94a3b8">Ср. дроп: ${fmtPrice(ev)} · RTP ${rtpPct.toFixed(0)}%</span>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <span id="cb-rtp-summary" style="font-size:11px;color:#94a3b8">Ср. дроп: ${fmtPrice(ev)} · Окуп: <strong style="color:${profitChance >= 15 ? '#34d399' : '#fbbf24'}">${profitChance.toFixed(0)}%</strong> · RTP ${rtpPct.toFixed(0)}%</span>
+                  <button class="cb-chip ${b.autoWeights !== false ? 'active' : ''}" data-action="cb-auto-weights" title="Сбалансировать шансы выпадения относительно цен в кейсе">${icon('sparkles', 11)}Авто-шансы</button>
+                </div>
               </div>
               <div class="cb-selected-list">
                 ${
@@ -1573,7 +1592,7 @@ function renderCaseBuilderModal() {
                                 <div class="cb-sel-price">${fmtPrice(gift.tonPrice)}</div>
                               </div>
                               <div class="cb-sel-weight">
-                                <input class="cb-weight-inp" type="number" min="0.1" max="500" step="0.5" data-cb-weight-idx="${idx}" value="${weight}" title="Вес выпадения" />
+                                <input class="cb-weight-inp" type="number" min="0.01" max="500" step="0.05" data-cb-weight-idx="${idx}" value="${weight}" title="Вес выпадения" />
                                 <span class="cb-chance-pill" data-cb-chance-idx="${idx}">${chance}%</span>
                               </div>
                               <button class="cb-remove-btn" data-action="cb-remove-item" data-idx="${idx}" title="Убрать">${icon('x', 14)}</button>
@@ -1587,7 +1606,7 @@ function renderCaseBuilderModal() {
 
             <div class="cb-price-footer">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.28);font-size:12px">
-                <span style="color:#cbd5e1">Честная авто-цена (RTP ~93%):</span>
+                <span style="color:#cbd5e1">Авто-цена по кейсу (RTP ~${rtpPct.toFixed(0)}%, окуп <strong id="cb-profit-val" style="color:${profitChance >= 15 ? '#34d399' : '#fbbf24'}">${profitChance.toFixed(0)}%</strong>):</span>
                 <strong id="cb-auto-price-val" style="color:#34d399;font-family:'JetBrains Mono',monospace">${fmtPrice(finalPriceTon)}</strong>
               </div>
               <button class="btn-upgrade-go" data-action="cb-publish" ${resolved.length < 2 ? 'disabled' : ''}>
@@ -1814,8 +1833,17 @@ function bindDynamicInputs() {
     const slot = document.getElementById('cb-preview-slot');
     if (slot) slot.innerHTML = renderCaseCard(buildCasePreviewObject(), { isPreview: true });
     const rtpEl = document.getElementById('cb-rtp-summary');
-    const { ev, rtpPct, finalPriceTon } = getBuilderMetrics();
-    if (rtpEl) rtpEl.textContent = `Ср. дроп: ${fmtPrice(ev)} · RTP ${rtpPct.toFixed(0)}%`;
+    const { ev, rtpPct, finalPriceTon, profitChance } = getBuilderMetrics();
+    if (rtpEl) {
+      rtpEl.innerHTML = `Ср. дроп: ${fmtPrice(ev)} · Окуп: <strong style="color:${profitChance >= 15 ? '#34d399' : '#fbbf24'}">${profitChance.toFixed(0)}%</strong> · RTP ${rtpPct.toFixed(0)}%`;
+    }
+    const profitEl = document.getElementById('cb-profit-val');
+    if (profitEl) {
+      profitEl.textContent = `${profitChance.toFixed(0)}%`;
+      profitEl.style.color = profitChance >= 15 ? '#34d399' : '#fbbf24';
+    }
+    const autoWeightsBtn = document.querySelector('[data-action="cb-auto-weights"]');
+    if (autoWeightsBtn) autoWeightsBtn.classList.toggle('active', state.caseBuilder?.autoWeights !== false);
     const autoPriceEl = document.getElementById('cb-auto-price-val');
     if (autoPriceEl) autoPriceEl.textContent = fmtPrice(finalPriceTon);
     const pubBtn = document.querySelector('[data-action="cb-publish"] span');
@@ -1863,8 +1891,9 @@ function bindDynamicInputs() {
     inp.addEventListener('input', (e) => {
       if (!state.caseBuilder) return;
       const idx = Number(e.target.dataset.cbWeightIdx);
-      const val = Math.max(0.05, Number(e.target.value) || 0.05);
+      const val = Math.max(0.01, Number(e.target.value) || 0.01);
       if (state.caseBuilder.items[idx]) {
+        state.caseBuilder.autoWeights = false;
         state.caseBuilder.items[idx].weight = val;
         const { resolved, totalW } = getBuilderMetrics();
         resolved.forEach((item, i) => {
@@ -2655,6 +2684,13 @@ document.addEventListener('click', (e) => {
       state.caseBuilder.quickFilter = actEl.dataset.val || 'all';
       renderApp();
     }
+  } else if (action === 'cb-auto-weights') {
+    if (!state.caseBuilder) return;
+    sound.coin();
+    state.caseBuilder.autoWeights = true;
+    applySmartWeightsToDraft(state.caseBuilder);
+    renderApp();
+    showToast('Шансы выровнены относительно цен в кейсе!');
   } else if (action === 'cb-add-item') {
     if (!state.caseBuilder) return;
     const gid = actEl.dataset.giftId;
@@ -2664,6 +2700,7 @@ document.addEventListener('click', (e) => {
       if (state.caseBuilder.items.length > 2) {
         sound.tap();
         state.caseBuilder.items.splice(existingIdx, 1);
+        if (state.caseBuilder.autoWeights !== false) applySmartWeightsToDraft(state.caseBuilder);
         renderApp();
       }
       return;
@@ -2675,14 +2712,16 @@ document.addEventListener('click', (e) => {
     }
     sound.tap();
     const g = getGiftById(gid);
-    const defaultWeight = g && g.tonPrice >= 300 ? 1 : g && g.tonPrice >= 50 ? 5 : 15;
+    const defaultWeight = g && g.tonPrice >= 300 ? 0.5 : g && g.tonPrice >= 50 ? 5 : 15;
     state.caseBuilder.items.push({ giftId: gid, weight: defaultWeight });
+    if (state.caseBuilder.autoWeights !== false) applySmartWeightsToDraft(state.caseBuilder);
     renderApp();
   } else if (action === 'cb-remove-item') {
     if (!state.caseBuilder) return;
     const idx = Number(actEl.dataset.idx);
     sound.tap();
     state.caseBuilder.items.splice(idx, 1);
+    if (state.caseBuilder.autoWeights !== false) applySmartWeightsToDraft(state.caseBuilder);
     renderApp();
   } else if (action === 'cb-publish') {
     publishBuilderCase();
