@@ -2070,6 +2070,12 @@ select {
   color: #7dd3fc;
 }
 
+.btn-upgrade-skip.is-full {
+  flex: 1;
+  width: 100%;
+  font-size: 14px;
+}
+
 .btn-upgrade-skip:hover {
   background: rgba(56, 189, 248, 0.28);
   color: #fff;

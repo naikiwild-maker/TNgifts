@@ -9,9 +9,9 @@ import {
   getItemChance,
   getModelsForGift,
   getTotalModelsCount,
-} from './data.js?v=21';
-import { sound } from './sound.js?v=21';
-import { icon } from './icons.js?v=21';
+} from './data.js?v=22';
+import { sound } from './sound.js?v=22';
+import { icon } from './icons.js?v=22';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -793,17 +793,17 @@ function renderUpgradeTab() {
           </div>
 
           <div class="upgrade-cta-row">
-            <button class="btn-upgrade-go" data-action="run-upgrade" ${state.upgradeSpinning || !sourceItem || !targetGift ? 'disabled' : ''}>
-              ${
-                state.upgradeSpinning
-                  ? `${icon('rotateCw', 16, '#052e16')}<span>Крутим колесо...</span>`
-                  : `${icon('arrowUpRight', 17, '#052e16')}<span>${state.upgradeFast ? 'Быстрый апгрейд' : 'Апгрейднуть'}</span>`
-              }
-            </button>
             ${
               state.upgradeSpinning
-                ? `<button id="upgrade-skip-btn" class="btn-upgrade-skip" data-action="skip-upgrade-spin">${icon('skipForward', 15)}<span>Пропустить</span></button>`
-                : `<button id="upgrade-fast-btn" class="btn-upgrade-fast ${state.upgradeFast ? 'active' : ''}" data-action="toggle-upgrade-fast" title="Ускоренная прокрутка колеса">${icon('zap', 15, state.upgradeFast ? '#fbbf24' : 'currentColor')}<span>Быстро</span></button>`
+                ? `<button id="upgrade-skip-btn" class="btn-upgrade-skip is-full" data-action="skip-upgrade-spin">${icon('skipForward', 16)}<span>Пропустить анимацию</span></button>`
+                : `
+                  <button class="btn-upgrade-go" data-action="run-upgrade" ${!sourceItem || !targetGift ? 'disabled' : ''}>
+                    ${icon('arrowUpRight', 17, '#052e16')}<span>${state.upgradeFast ? 'Быстрый апгрейд' : 'Апгрейднуть'}</span>
+                  </button>
+                  <button id="upgrade-fast-btn" class="btn-upgrade-fast ${state.upgradeFast ? 'active' : ''}" data-action="toggle-upgrade-fast" title="Ускоренная прокрутка колеса">
+                    ${icon('zap', 15, state.upgradeFast ? '#fbbf24' : 'currentColor')}<span>Быстро</span>
+                  </button>
+                `
             }
           </div>
         </div>
