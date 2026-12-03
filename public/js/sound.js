@@ -295,149 +295,149 @@ class SoundEngine {
     }
   }
 
-  // Upgrade wheel launch: energetic synth charge-up + crisp release latch
+  // Smooth silky launch for upgrade wheel
   upgradeStart() {
     const ctx = this._ensureCtx();
     if (!ctx || !this.master) return;
     const now = ctx.currentTime;
+    this._lastUpgTickAt = 0;
 
-    // 1) Rising magnetic spin-up sweep
+    // 1) Warm low-mid sine rise
     const sweep = ctx.createOscillator();
-    const sweepFilter = ctx.createBiquadFilter();
     const sweepGain = ctx.createGain();
-    sweep.type = 'triangle';
-    sweep.frequency.setValueAtTime(170, now);
-    sweep.frequency.exponentialRampToValueAtTime(620, now + 0.19);
-    sweepFilter.type = 'lowpass';
-    sweepFilter.frequency.setValueAtTime(900, now);
-    sweepFilter.frequency.exponentialRampToValueAtTime(2800, now + 0.19);
+    sweep.type = 'sine';
+    sweep.frequency.setValueAtTime(165, now);
+    sweep.frequency.exponentialRampToValueAtTime(370, now + 0.16);
     sweepGain.gain.setValueAtTime(0.001, now);
-    sweepGain.gain.linearRampToValueAtTime(0.11, now + 0.05);
-    sweepGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
-    sweep.connect(sweepFilter);
-    sweepFilter.connect(sweepGain);
+    sweepGain.gain.linearRampToValueAtTime(0.07, now + 0.045);
+    sweepGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.19);
+    sweep.connect(sweepGain);
     sweepGain.connect(this.master);
     sweep.start(now);
-    sweep.stop(now + 0.24);
+    sweep.stop(now + 0.21);
 
-    // 2) Crisp release click
+    // 2) Soft tactile detent release
     const latch = ctx.createOscillator();
     const latchGain = ctx.createGain();
     latch.type = 'sine';
-    latch.frequency.setValueAtTime(1480, now);
-    latch.frequency.exponentialRampToValueAtTime(340, now + 0.032);
-    latchGain.gain.setValueAtTime(0.09, now);
-    latchGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.036);
+    latch.frequency.setValueAtTime(580, now);
+    latch.frequency.exponentialRampToValueAtTime(220, now + 0.028);
+    latchGain.gain.setValueAtTime(0.06, now);
+    latchGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
     latch.connect(latchGain);
     latchGain.connect(this.master);
     latch.start(now);
-    latch.stop(now + 0.04);
+    latch.stop(now + 0.035);
 
-    // 3) Whoosh burst
+    // 3) Gentle filtered air breath
     if (this.noiseBuffer) {
       const noise = ctx.createBufferSource();
       noise.buffer = this.noiseBuffer;
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(480, now);
-      filter.frequency.exponentialRampToValueAtTime(2600, now + 0.2);
-      filter.Q.value = 1.5;
+      filter.frequency.setValueAtTime(420, now);
+      filter.frequency.exponentialRampToValueAtTime(1250, now + 0.16);
+      filter.Q.value = 1.1;
       const nGain = ctx.createGain();
       nGain.gain.setValueAtTime(0.001, now);
-      nGain.gain.linearRampToValueAtTime(0.085, now + 0.045);
-      nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
+      nGain.gain.linearRampToValueAtTime(0.038, now + 0.04);
+      nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.17);
       noise.connect(filter);
       filter.connect(nGain);
       nGain.connect(this.master);
       noise.start(now);
-      noise.stop(now + 0.24);
+      noise.stop(now + 0.19);
     }
   }
 
-  // Upgrade wheel radial peg click — brighter crystalline shimmer inside green win arc
+  // Soft watchmaker detent tick — warm rounded wood/kalimba feel, gentler in win arc
   upgradeTick(speedFactor = 1, inWinZone = false) {
     const ctx = this._ensureCtx();
     if (!ctx || !this.master) return;
     const now = ctx.currentTime;
-    const spd = Math.max(0.15, Math.min(1.2, speedFactor));
+    // Prevent rapid-frame stacking on initial fast spin
+    if (this._lastUpgTickAt && now - this._lastUpgTickAt < 0.022) return;
+    this._lastUpgTickAt = now;
 
-    // 1) Precision mechanical peg detent
+    const spd = Math.max(0.1, Math.min(1.0, speedFactor));
+
+    // 1) Warm damped low-mid acoustic body (pure sine — zero harshness)
     const osc = ctx.createOscillator();
     const oscGain = ctx.createGain();
-    osc.type = 'triangle';
-    const startFreq = (inWinZone ? 920 : 640) + spd * 320;
-    const endFreq = inWinZone ? 260 : 175;
+    osc.type = 'sine';
+    const startFreq = (inWinZone ? 520 : 390) + spd * 110;
+    const endFreq = inWinZone ? 210 : 140;
     osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.024);
-    const bodyVol = (inWinZone ? 0.095 : 0.075) * (0.75 + 0.25 * (1 - spd));
-    oscGain.gain.setValueAtTime(bodyVol, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.028);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.022);
+    const vol = (inWinZone ? 0.075 : 0.058) * (0.7 + 0.3 * (1 - spd));
+    oscGain.gain.setValueAtTime(0.001, now);
+    oscGain.gain.linearRampToValueAtTime(vol, now + 0.002);
+    oscGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.026);
     osc.connect(oscGain);
     oscGain.connect(this.master);
     osc.start(now);
-    osc.stop(now + 0.032);
+    osc.stop(now + 0.03);
 
-    // 2) Luminous crystal accent when sweeping through the green win sector
+    // 2) Subtle soft warm overtone in win sector (silky kalimba droplet, never shrill)
     if (inWinZone) {
-      const bell = ctx.createOscillator();
-      const bellGain = ctx.createGain();
-      bell.type = 'sine';
-      const bellFreq = 1318.51 + spd * 260;
-      bell.frequency.setValueAtTime(bellFreq, now);
-      bell.frequency.exponentialRampToValueAtTime(bellFreq * 1.04, now + 0.045);
-      bellGain.gain.setValueAtTime(0.048, now);
-      bellGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.055);
-      bell.connect(bellGain);
-      bellGain.connect(this.master);
-      bell.start(now);
-      bell.stop(now + 0.06);
+      const droplet = ctx.createOscillator();
+      const dropletGain = ctx.createGain();
+      droplet.type = 'sine';
+      droplet.frequency.setValueAtTime(784 + spd * 60, now);
+      droplet.frequency.exponentialRampToValueAtTime(660, now + 0.036);
+      dropletGain.gain.setValueAtTime(0.001, now);
+      dropletGain.gain.linearRampToValueAtTime(0.026, now + 0.003);
+      dropletGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.042);
+      droplet.connect(dropletGain);
+      dropletGain.connect(this.master);
+      droplet.start(now);
+      droplet.stop(now + 0.048);
     }
 
-    // 3) Crisp transient click
+    // 3) Soft brushed transient (lowpassed so there's no metallic hiss)
     if (this.noiseBuffer) {
       const noise = ctx.createBufferSource();
       noise.buffer = this.noiseBuffer;
       const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(inWinZone ? 3400 : 2100, now);
-      filter.Q.value = inWinZone ? 2.8 : 2.0;
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(inWinZone ? 1600 : 1150, now);
       const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(inWinZone ? 0.055 : 0.04, now);
-      nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.015);
+      nGain.gain.setValueAtTime(inWinZone ? 0.026 : 0.02, now);
+      nGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.012);
       noise.connect(filter);
       filter.connect(nGain);
       nGain.connect(this.master);
       noise.start(now);
-      noise.stop(now + 0.018);
+      noise.stop(now + 0.015);
     }
   }
 
-  // Subtle final-stretch suspense swell while upgrade needle decelerates
+  // Warm soft pad breath during final deceleration
   upgradeTension() {
     const ctx = this._ensureCtx();
     if (!ctx || !this.master) return;
     const now = ctx.currentTime;
-    [246.94, 369.99, 493.88].forEach((freq, idx) => {
+    [261.63, 392.0].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq * 0.96, now);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, now + 0.95);
+      osc.frequency.setValueAtTime(freq * 0.98, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.02, now + 0.85);
       filter.type = 'lowpass';
-      filter.frequency.value = 1400;
+      filter.frequency.value = 820;
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(idx === 2 ? 0.022 : 0.035, now + 0.45);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.02);
+      gain.gain.linearRampToValueAtTime(idx === 1 ? 0.02 : 0.028, now + 0.42);
+      gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.92);
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(this.master);
       osc.start(now);
-      osc.stop(now + 1.06);
+      osc.stop(now + 0.96);
     });
   }
 
-  // Upgrade lock-in chime followed by rarity win fanfare
+  // Warm rounded lock-in chime + rarity win fanfare
   upgradeWin(rarity = 'common') {
     const ctx = this._ensureCtx();
     if (!ctx || !this.master) return;
@@ -445,10 +445,11 @@ class SoundEngine {
     const chime = ctx.createOscillator();
     const chimeGain = ctx.createGain();
     chime.type = 'sine';
-    chime.frequency.setValueAtTime(1046.5, now);
-    chime.frequency.exponentialRampToValueAtTime(1567.98, now + 0.09);
-    chimeGain.gain.setValueAtTime(0.09, now);
-    chimeGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+    chime.frequency.setValueAtTime(659.25, now);
+    chime.frequency.exponentialRampToValueAtTime(987.77, now + 0.09);
+    chimeGain.gain.setValueAtTime(0.001, now);
+    chimeGain.gain.linearRampToValueAtTime(0.065, now + 0.01);
+    chimeGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.16);
     chime.connect(chimeGain);
     chimeGain.connect(this.master);
     chime.start(now);
@@ -456,43 +457,29 @@ class SoundEngine {
     this.win(rarity);
   }
 
-  // Punchy mechanical power-down miss for Upgrade
+  // Soft muted two-note lo-fi drop for upgrade miss
   upgradeFail() {
     const ctx = this._ensureCtx();
     if (!ctx || !this.master) return;
     const now = ctx.currentTime;
-
-    // Low lock-out thud
-    const sub = ctx.createOscillator();
-    const subGain = ctx.createGain();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(145, now);
-    sub.frequency.exponentialRampToValueAtTime(62, now + 0.18);
-    subGain.gain.setValueAtTime(0.13, now);
-    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
-    sub.connect(subGain);
-    subGain.connect(this.master);
-    sub.start(now);
-    sub.stop(now + 0.24);
-
-    // Downward minor motif
-    [311.13, 233.08].forEach((freq, idx) => {
-      const start = now + idx * 0.095;
+    [293.66, 220.0].forEach((freq, idx) => {
+      const start = now + idx * 0.1;
       const osc = ctx.createOscillator();
       const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
-      osc.type = 'triangle';
+      osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, start);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.84, start + 0.2);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.88, start + 0.22);
       filter.type = 'lowpass';
-      filter.frequency.value = 780;
-      gain.gain.setValueAtTime(0.095, start);
-      gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.22);
+      filter.frequency.value = 560;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.075, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0006, start + 0.24);
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(this.master);
       osc.start(start);
-      osc.stop(start + 0.25);
+      osc.stop(start + 0.26);
     });
   }
 

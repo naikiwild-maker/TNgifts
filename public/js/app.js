@@ -7,9 +7,9 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js?v=13';
-import { sound } from './sound.js?v=13';
-import { icon } from './icons.js?v=13';
+} from './data.js?v=14';
+import { sound } from './sound.js?v=14';
+import { icon } from './icons.js?v=14';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -557,137 +557,157 @@ function getUpgradeSelection() {
   return { sourceItem, targetCandidates, targetGift, addedTon, maxAdd, effectiveBet, winChance };
 }
 
-function renderUpgradePairVisual(sourceGift, targetGift, addedTon = 0) {
-  if (!sourceGift || !targetGift) return '';
-  const srcCfg = RARITY_CONFIG[sourceGift.rarity];
-  const tgtCfg = RARITY_CONFIG[targetGift.rarity];
-  return `
-    <div class="upgrade-mini-card" style="--mini-bg:${srcCfg.bg};--mini-border:${srcCfg.border}">
-      ${giftImgTag(sourceGift)}
-      <div class="upgrade-mini-name" title="${esc(sourceGift.name)}">${esc(sourceGift.name)}</div>
-      <div class="upgrade-mini-price">${fmtPrice(sourceGift.tonPrice)}${addedTon > 0 ? ` <span style="color:#4ade80">${fmtPrice(addedTon, { signed: true })}</span>` : ''}</div>
-    </div>
-    <div class="upgrade-pair-arrow">${icon('arrowUpRight', 18, '#fbbf24')}</div>
-    <div class="upgrade-mini-card" style="--mini-bg:${tgtCfg.bg};--mini-border:${tgtCfg.color}">
-      ${giftImgTag(targetGift)}
-      <div class="upgrade-mini-name" title="${esc(targetGift.name)}" style="color:#fbbf24">${esc(targetGift.name)}</div>
-      <div class="upgrade-mini-price">${fmtPrice(targetGift.tonPrice)}</div>
-    </div>
-  `;
+function renderDialTicks(winChance) {
+  const winDeg = (winChance / 100) * 360;
+  let out = '';
+  for (let i = 0; i < 60; i++) {
+    const deg = i * 6;
+    const isMajor = i % 5 === 0;
+    const inWin = deg <= winDeg && winChance > 0;
+    const y1 = isMajor ? 10 : 12;
+    const y2 = 17;
+    const stroke = inWin ? 'rgba(52, 211, 153, 0.78)' : isMajor ? 'rgba(148, 163, 184, 0.34)' : 'rgba(148, 163, 184, 0.14)';
+    out += `<line x1="120" y1="${y1}" x2="120" y2="${y2}" stroke="${stroke}" stroke-width="${isMajor ? 1.5 : 1}" stroke-linecap="round" transform="rotate(${deg} 120 120)" />`;
+  }
+  return out;
 }
 
 function renderUpgradeTab() {
   if (!state.inventory.length) {
     return `
-      <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:20px;padding:40px;text-align:center">
-        <div style="margin-bottom:10px">${icon('sparkles', 36, '#38bdf8')}</div>
-        <h3 style="font-size:19px;font-weight:700;margin-bottom:6px">Инвентарь пуст</h3>
-        <p style="font-size:13px;color:#94a3b8;margin-bottom:18px">Открой бесплатный или стартовый кейс, чтобы получить подарки для апгрейда!</p>
+      <div class="upgrade-empty-card">
+        <div class="upgrade-empty-ico">${icon('sparkles', 30, '#38bdf8')}</div>
+        <h3>Инвентарь пуст</h3>
+        <p>Открой бесплатный или стартовый кейс, чтобы получить подарки для апгрейда.</p>
         <button class="btn-primary" data-tab="cases">Перейти к кейсам</button>
       </div>
     `;
   }
 
   const { sourceItem, targetCandidates, targetGift, addedTon, maxAdd, effectiveBet, winChance } = getUpgradeSelection();
-  const radius = 84;
+  const radius = 92;
   const circumference = 2 * Math.PI * radius;
   const greenLength = (winChance / 100) * circumference;
   const sliderStep = maxAdd >= 20 ? 0.5 : maxAdd >= 2 ? 0.1 : 0.01;
+  const srcCfg = sourceItem ? RARITY_CONFIG[sourceItem.gift.rarity] : RARITY_CONFIG.common;
+  const tgtCfg = targetGift ? RARITY_CONFIG[targetGift.rarity] : RARITY_CONFIG.rare;
+  const profitTon = targetGift && sourceItem ? Math.max(0, targetGift.tonPrice - effectiveBet) : 0;
 
   return `
-    <div>
-      <div class="section-head">
-        <div>
-          <h2 class="section-title">Апгрейд подарков</h2>
-          <p class="section-sub">Поставь свой подарок и попробуй улучшить его до более редкого Telegram Gift</p>
-        </div>
-      </div>
-
-      <div class="upgrade-grid">
-        <div class="upgrade-box">
-          <div style="font-size:14px;font-weight:700;margin-bottom:12px">1. Выбери свой подарок (${state.inventory.length})</div>
-          <div class="contents-grid" style="max-height:390px;overflow-y:auto;padding-right:4px">
-            ${state.inventory
-              .map((entry) => {
-                const active = sourceItem?.uid === entry.uid;
-                const rCfg = RARITY_CONFIG[entry.gift.rarity];
-                return `
-                  <button class="gift-tile" data-action="select-upg-source" data-uid="${esc(entry.uid)}" style="--tile-border:${active ? '#38bdf8' : rCfg.border};--tile-bg:${rCfg.bg};outline:${active ? '2px solid #38bdf8' : 'none'}">
-                    ${giftImgTag(entry.gift)}
-                    <div class="gift-tile-name">${esc(entry.gift.name)}</div>
-                    <div class="gift-tile-price">${fmtPrice(entry.gift.tonPrice)}</div>
-                  </button>
-                `;
-              })
-              .join('')}
+    <div class="upgrade-shell">
+      <section class="upgrade-stage">
+        <div class="upgrade-duel-row">
+          <div id="upgrade-slot-source" class="upgrade-slot is-source" style="--slot-accent:${srcCfg.color}">
+            <div class="upgrade-slot-top">
+              <span class="upgrade-slot-tag">Отдаёшь</span>
+              <span class="upgrade-slot-price">${fmtPrice(sourceItem.gift.tonPrice)}</span>
+            </div>
+            <div class="upgrade-pedestal">
+              <div class="upgrade-pedestal-glow"></div>
+              ${giftImgTag(sourceItem.gift, 'upgrade-slot-img')}
+            </div>
+            <div class="upgrade-slot-meta">
+              <div class="upgrade-slot-name" title="${esc(sourceItem.gift.name)}">${esc(sourceItem.gift.name)}</div>
+              <div class="upgrade-slot-sub">
+                <span>${esc(srcCfg.label)}</span>
+                <span id="upgrade-src-boost" class="upgrade-boost-chip" style="display:${addedTon > 0 ? 'inline-flex' : 'none'}">${addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : ''}</span>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div class="upgrade-wheel-panel">
-          <div style="font-size:12px;font-weight:700;color:#94a3b8;text-transform:uppercase">Шанс апгрейда</div>
-          <div class="wheel-svg-wrap">
-            <svg width="220" height="220" viewBox="0 0 220 220">
-              <circle cx="110" cy="110" r="${radius}" fill="#070b14" stroke="rgba(148,163,184,0.16)" stroke-width="18" />
-              <circle id="upgrade-green-arc" cx="110" cy="110" r="${radius}" fill="none" stroke="#22c55e" stroke-width="18" stroke-dasharray="${greenLength} ${circumference}" transform="rotate(-90 110 110)" stroke-linecap="butt" />
-              <g id="upgrade-needle-rotator" transform="rotate(${state.upgradeRotation} 110 110)">
-                <polygon points="110,6 102,24 118,24" fill="#f8fafc" />
-                <circle cx="110" cy="15" r="4" fill="#38bdf8" />
+          <div class="upgrade-dial-wrap">
+            <svg class="upgrade-dial-svg" viewBox="0 0 240 240" aria-hidden="true">
+              <defs>
+                <linearGradient id="upgArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#10b981" />
+                  <stop offset="100%" stop-color="#4ade80" />
+                </linearGradient>
+              </defs>
+              <g id="upgrade-dial-ticks">${renderDialTicks(winChance)}</g>
+              <circle cx="120" cy="120" r="${radius}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="11" />
+              <circle
+                id="upgrade-green-arc"
+                cx="120"
+                cy="120"
+                r="${radius}"
+                fill="none"
+                stroke="url(#upgArcGrad)"
+                stroke-width="11"
+                stroke-dasharray="${greenLength} ${circumference}"
+                stroke-linecap="${winChance > 2 && winChance < 98 ? 'round' : 'butt'}"
+                transform="rotate(-90 120 120)"
+              />
+              <circle cx="120" cy="120" r="78" fill="#070c17" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+              <g id="upgrade-needle-rotator" transform="rotate(${state.upgradeRotation} 120 120)">
+                <polygon points="120,7 115,21 125,21" fill="#f8fafc" />
+                <circle cx="120" cy="28" r="4" fill="#34d399" stroke="#070c17" stroke-width="1.5" />
               </g>
             </svg>
-            <div style="position:absolute;display:flex;flex-direction:column;align-items:center;pointer-events:none">
-              <strong id="upgrade-pct-label" style="font-size:28px;font-weight:800;color:#4ade80">${winChance}%</strong>
-              ${sourceItem && targetGift ? `<span id="upgrade-mult-label" style="font-size:11px;color:#94a3b8">x${(targetGift.tonPrice / effectiveBet).toFixed(2)}</span>` : ''}
+            <div class="upgrade-dial-center">
+              <span class="upgrade-dial-kicker">Шанс</span>
+              <strong id="upgrade-pct-label" class="upgrade-dial-pct">${winChance}%</strong>
+              ${sourceItem && targetGift ? `<span id="upgrade-mult-label" class="upgrade-dial-mult">x${(targetGift.tonPrice / effectiveBet).toFixed(2)}</span>` : ''}
             </div>
           </div>
 
-          ${
-            sourceItem && targetGift
-              ? `<div id="upgrade-pair-visual" class="upgrade-pair-visual">${renderUpgradePairVisual(sourceItem.gift, targetGift, addedTon)}</div>`
-              : ''
-          }
-
-          <div class="chance-picker">
-            <div class="chance-presets">
-              ${[75, 50, 25, 10, 5]
-                .map(
-                  (pct) => `
-                <button
-                  class="chance-chip ${Math.round(winChance) === pct || state.upgradeChancePreset === pct ? 'active' : ''}"
-                  data-action="set-upg-chance"
-                  data-chance="${pct}"
-                  ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
-                >${pct}%</button>
-              `
-                )
-                .join('')}
+          <div id="upgrade-slot-target" class="upgrade-slot is-target" style="--slot-accent:${tgtCfg.color}">
+            <div class="upgrade-slot-top">
+              <span class="upgrade-slot-tag">Получаешь</span>
+              ${targetGift ? `<span id="upgrade-profit-delta" class="upgrade-profit-pill">+${fmtPrice(profitTon)}</span>` : ''}
             </div>
-            <div class="chance-custom-row">
-              <span style="font-size:11px;color:#94a3b8;white-space:nowrap">Свой %:</span>
-              <div class="chance-custom-input-wrap">
+            <div class="upgrade-pedestal is-target">
+              <div class="upgrade-pedestal-glow"></div>
+              ${targetGift ? giftImgTag(targetGift, 'upgrade-slot-img') : `<div class="upgrade-slot-placeholder">—</div>`}
+            </div>
+            <div class="upgrade-slot-meta">
+              <div class="upgrade-slot-name" title="${esc(targetGift ? targetGift.name : 'Макс. уровень')}">${esc(targetGift ? targetGift.name : 'Нет целей выше')}</div>
+              <div class="upgrade-slot-sub">
+                <span>${targetGift ? esc(tgtCfg.label) : 'Топ'}</span>
+                ${targetGift ? `<span class="upgrade-target-price">${fmtPrice(targetGift.tonPrice)}</span>` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="upgrade-controls-bar">
+          <div class="upgrade-controls-main">
+            <div class="upgrade-chance-bar">
+              <div class="upgrade-segmented">
+                ${[75, 50, 25, 10, 5]
+                  .map(
+                    (pct) => `
+                  <button
+                    class="upgrade-seg-btn ${Math.round(winChance) === pct || state.upgradeChancePreset === pct ? 'active' : ''}"
+                    data-action="set-upg-chance"
+                    data-chance="${pct}"
+                    ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
+                  >${pct}%</button>
+                `
+                  )
+                  .join('')}
+              </div>
+              <div class="upgrade-custom-field">
                 <input
                   id="upgrade-custom-pct"
                   type="number"
                   min="2"
                   max="78"
                   step="1"
-                  placeholder="2–78"
+                  placeholder="Свой %"
                   value="${state.upgradeChancePreset !== null ? state.upgradeChancePreset : ''}"
                   ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
                 />
-                <span>%</span>
+                <button
+                  id="upgrade-custom-apply"
+                  class="upgrade-custom-ok"
+                  data-action="apply-custom-pct"
+                  ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
+                >Ок</button>
               </div>
-              <button
-                id="upgrade-custom-apply"
-                class="chance-apply-btn"
-                data-action="apply-custom-pct"
-                ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
-              >Ок</button>
             </div>
-            <div class="upgrade-balance-box">
-              <div class="upgrade-bal-head">
-                <span style="color:#94a3b8">Добавить с баланса:</span>
-                <span id="upgrade-add-val" class="upgrade-bal-val">${addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : fmtPrice(0)}</span>
-              </div>
+
+            <div class="upgrade-boost-bar">
+              <span class="upgrade-boost-label">Баланс</span>
               <input
                 id="upgrade-add-slider"
                 type="range"
@@ -697,39 +717,73 @@ function renderUpgradeTab() {
                 value="${addedTon}"
                 ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}
               />
-              <div class="upgrade-bal-presets">
-                <button class="upgrade-bal-btn" data-action="set-upg-add" data-ratio="0" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>Сброс</button>
-                <button class="upgrade-bal-btn" data-action="set-upg-add" data-ratio="0.25" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>25%</button>
-                <button class="upgrade-bal-btn" data-action="set-upg-add" data-ratio="0.5" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>50%</button>
-                <button class="upgrade-bal-btn" data-action="set-upg-add" data-ratio="1" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>Макс</button>
+              <span id="upgrade-add-val" class="upgrade-boost-val">${addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : fmtPrice(0)}</span>
+              <div class="upgrade-boost-pills">
+                <button class="upgrade-mini-pill" data-action="set-upg-add" data-ratio="0" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>0</button>
+                <button class="upgrade-mini-pill" data-action="set-upg-add" data-ratio="0.25" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>25%</button>
+                <button class="upgrade-mini-pill" data-action="set-upg-add" data-ratio="0.5" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>50%</button>
+                <button class="upgrade-mini-pill" data-action="set-upg-add" data-ratio="1" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>Макс</button>
               </div>
             </div>
           </div>
 
-          <button class="btn-primary" data-action="run-upgrade" ${state.upgradeSpinning || !sourceItem || !targetGift ? 'disabled' : ''} style="width:100%;justify-content:center">
-            ${state.upgradeSpinning ? `${icon('rotateCw', 16, '#fff')}Крутим колесо...` : `${icon('arrowUpRight', 17, '#fff')}Апгрейднуть`}
-          </button>
-
-          ${
-            state.upgradeResult
-              ? `<div style="padding:10px 12px;border-radius:12px;font-size:12px;font-weight:600;background:${state.upgradeResult.ok ? 'rgba(34,197,94,0.16)' : 'rgba(244,63,94,0.16)'};border:1px solid ${state.upgradeResult.ok ? 'rgba(34,197,94,0.4)' : 'rgba(244,63,94,0.4)'};color:${state.upgradeResult.ok ? '#4ade80' : '#fb7185'}">${esc(state.upgradeResult.text)}</div>`
-              : ''
-          }
+          <div class="upgrade-controls-action">
+            <button class="btn-upgrade-go" data-action="run-upgrade" ${state.upgradeSpinning || !sourceItem || !targetGift ? 'disabled' : ''}>
+              ${
+                state.upgradeSpinning
+                  ? `${icon('rotateCw', 16, '#052e16')}<span>Крутим колесо...</span>`
+                  : `${icon('arrowUpRight', 17, '#052e16')}<span>Апгрейднуть</span>`
+              }
+            </button>
+          </div>
         </div>
 
-        <div class="upgrade-box">
-          <div style="font-size:14px;font-weight:700;margin-bottom:12px">2. Выбери цель (${targetCandidates.length})</div>
-          <div id="upgrade-targets-grid" class="contents-grid" style="max-height:420px;overflow-y:auto;padding-right:4px">
+        ${
+          state.upgradeResult
+            ? `<div class="upgrade-result-strip ${state.upgradeResult.ok ? 'is-win' : 'is-loss'}">${icon(state.upgradeResult.ok ? 'check' : 'x', 15, state.upgradeResult.ok ? '#34d399' : '#fb7185')}<span>${esc(state.upgradeResult.text)}</span></div>`
+            : ''
+        }
+      </section>
+
+      <div class="upgrade-dock-grid">
+        <section class="upgrade-dock-panel">
+          <div class="upgrade-dock-head">
+            <h3>Мой инвентарь</h3>
+            <span class="upgrade-dock-count">${state.inventory.length}</span>
+          </div>
+          <div class="upgrade-items-grid">
+            ${state.inventory
+              .map((entry) => {
+                const active = sourceItem?.uid === entry.uid;
+                const rCfg = RARITY_CONFIG[entry.gift.rarity];
+                return `
+                  <button class="gift-tile upgrade-tile ${active ? 'is-selected-source' : ''}" data-action="select-upg-source" data-uid="${esc(entry.uid)}" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg}">
+                    ${giftImgTag(entry.gift)}
+                    <div class="gift-tile-name">${esc(entry.gift.name)}</div>
+                    <div class="gift-tile-price">${fmtPrice(entry.gift.tonPrice)}</div>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        </section>
+
+        <section class="upgrade-dock-panel">
+          <div class="upgrade-dock-head">
+            <h3>Выбор цели</h3>
+            <span class="upgrade-dock-count">${targetCandidates.length}</span>
+          </div>
+          <div id="upgrade-targets-grid" class="upgrade-items-grid">
             ${
               targetCandidates.length === 0
-                ? `<div style="grid-column:1/-1;padding:24px;text-align:center;color:#94a3b8;font-size:13px">Этот подарок уже топовый — выше него целей нет!</div>`
+                ? `<div class="upgrade-no-targets">Этот подарок уже максимального уровня — выше него целей нет.</div>`
                 : targetCandidates
                     .map((gift) => {
                       const active = targetGift?.id === gift.id;
                       const rCfg = RARITY_CONFIG[gift.rarity];
                       return `
-                        <button class="gift-tile ${active ? 'is-selected-target' : ''}" data-action="select-upg-target" data-gift-id="${esc(gift.id)}" style="--tile-border:${active ? '#f59e0b' : rCfg.border};--tile-bg:${rCfg.bg};outline:${active ? '2px solid #f59e0b' : 'none'}">
-                          <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${calcUpgradeChance(effectiveBet, gift.tonPrice)}%</span>
+                        <button class="gift-tile upgrade-tile ${active ? 'is-selected-target' : ''}" data-action="select-upg-target" data-gift-id="${esc(gift.id)}" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg}">
+                          <span class="upgrade-target-chance">${calcUpgradeChance(effectiveBet, gift.tonPrice)}%</span>
                           ${giftImgTag(gift)}
                           <div class="gift-tile-name">${esc(gift.name)}</div>
                           <div class="gift-tile-price">${fmtPrice(gift.tonPrice)}</div>
@@ -739,7 +793,7 @@ function renderUpgradeTab() {
                     .join('')
             }
           </div>
-        </div>
+        </section>
       </div>
     </div>
   `;
@@ -1249,7 +1303,7 @@ function bindDynamicInputs() {
       const { sourceItem, targetGift, addedTon, effectiveBet, winChance } = getUpgradeSelection();
       if (sourceItem && targetGift) {
         if (!shouldRerender) {
-          const circ = 2 * Math.PI * 84;
+          const circ = 2 * Math.PI * 92;
           const arc = document.getElementById('upgrade-green-arc');
           if (arc) arc.setAttribute('stroke-dasharray', `${(winChance / 100) * circ} ${circ}`);
           const pctEl = document.getElementById('upgrade-pct-label');
@@ -1258,8 +1312,17 @@ function bindDynamicInputs() {
           if (multEl) multEl.textContent = `x${(targetGift.tonPrice / effectiveBet).toFixed(2)}`;
           const addValEl = document.getElementById('upgrade-add-val');
           if (addValEl) addValEl.textContent = addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : fmtPrice(0);
-          const pairEl = document.getElementById('upgrade-pair-visual');
-          if (pairEl) pairEl.innerHTML = renderUpgradePairVisual(sourceItem.gift, targetGift, addedTon);
+          const boostEl = document.getElementById('upgrade-src-boost');
+          if (boostEl) {
+            boostEl.style.display = addedTon > 0 ? 'inline-flex' : 'none';
+            boostEl.textContent = addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : '';
+          }
+          const deltaEl = document.getElementById('upgrade-profit-delta');
+          if (deltaEl) {
+            deltaEl.textContent = `+${fmtPrice(Math.max(0, targetGift.tonPrice - effectiveBet))}`;
+          }
+          const ticksEl = document.getElementById('upgrade-dial-ticks');
+          if (ticksEl) ticksEl.innerHTML = renderDialTicks(winChance);
           return;
         }
       }
@@ -1642,7 +1705,7 @@ function runUpgradeSpin() {
 
     const needle = document.getElementById('upgrade-needle-rotator');
     if (needle) {
-      needle.setAttribute('transform', `rotate(${currentDeg} 110 110)`);
+      needle.setAttribute('transform', `rotate(${currentDeg} 120 120)`);
     }
 
     if (!tensionPlayed && t >= 0.64) {
@@ -1650,7 +1713,7 @@ function runUpgradeSpin() {
       sound.upgradeTension();
     }
 
-    const tickStep = Math.floor(currentDeg / 18);
+    const tickStep = Math.floor(currentDeg / 24);
     if (tickStep !== lastTickStep) {
       lastTickStep = tickStep;
       const degMod = ((currentDeg % 360) + 360) % 360;
