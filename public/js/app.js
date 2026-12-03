@@ -20,9 +20,9 @@ import {
   loadCommunityCases,
   publishCommunityCaseToServer,
   deleteCommunityCaseFromServer,
-} from './data.js?v=24';
-import { sound } from './sound.js?v=24';
-import { icon } from './icons.js?v=24';
+} from './data.js?v=25';
+import { sound } from './sound.js?v=25';
+import { icon } from './icons.js?v=25';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
