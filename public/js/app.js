@@ -9,11 +9,23 @@ import {
   getItemChance,
   getModelsForGift,
   getTotalModelsCount,
-} from './data.js?v=23';
-import { sound } from './sound.js?v=23';
-import { icon } from './icons.js?v=23';
+  CASE_THEMES,
+  CASE_ACCENTS,
+  CASE_PATTERNS,
+  CASE_EMBLEMS,
+  CASE_BADGES,
+  hydrateCustomCase,
+  encodeCaseShareToken,
+  decodeCaseShareToken,
+  loadCommunityCases,
+  publishCommunityCaseToServer,
+  deleteCommunityCaseFromServer,
+} from './data.js?v=24';
+import { sound } from './sound.js?v=24';
+import { icon } from './icons.js?v=24';
 
 const STORAGE_KEY = 'tngifts_state_v1';
+const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
 const FAKE_NAMES = [
   '@ton_whale',
   '@durov_fan',
@@ -69,6 +81,12 @@ const state = {
   upgradeMobileTab: 'target',
   promoStatus: null,
   usedPromos: [],
+  // Custom cases & builder
+  customCases: [],
+  myCaseIds: [],
+  serverCommunitySync: false,
+  showCaseBuilder: false,
+  caseBuilder: null,
 };
 
 const VALID_PROMOS = {
@@ -201,12 +219,176 @@ function renderLiveChips() {
     .join('');
 }
 
+function getAllCases() {
+  return [...getStarterCases(), ...state.customCases];
+}
+
+function findCaseById(id) {
+  return getAllCases().find((c) => c.id === id) || null;
+}
+
+function getLocalCustomCasesRaw() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CUSTOM_CASES_KEY) || '{}');
+    return {
+      list: Array.isArray(raw.list) ? raw.list : [],
+      myIds: Array.isArray(raw.myIds) ? raw.myIds : [],
+    };
+  } catch {
+    return { list: [], myIds: [] };
+  }
+}
+
+function saveLocalCustomCases(rawList, myIds) {
+  try {
+    localStorage.setItem(CUSTOM_CASES_KEY, JSON.stringify({ list: rawList, myIds }));
+  } catch {
+    // ignore
+  }
+}
+
+function createDefaultBuilderDraft() {
+  const defaultItems = ['Plush Pepe', "Durov's Cap", 'Precious Peach', 'Scared Cat', 'Instant Ramen', 'Snoop Dogg']
+    .map((n, idx) => {
+      const g = getGiftByName(n);
+      if (!g) return null;
+      const weights = [0.2, 1.2, 2.5, 4, 48, 44.1];
+      return { giftId: g.id, weight: weights[idx] || 10 };
+    })
+    .filter(Boolean);
+  return {
+    name: '',
+    author: '@player',
+    subtitle: '',
+    badge: 'CUSTOM',
+    themeId: CASE_THEMES[0].id,
+    accent: CASE_THEMES[0].accent,
+    pattern: 'grid',
+    emblem: 'crown',
+    priceMode: 'auto',
+    manualPriceTon: 12,
+    search: '',
+    quickFilter: 'all', // 'all' | 'poop' | 'top' | 'cheap'
+    items: defaultItems,
+  };
+}
+
+function getBuilderMetrics() {
+  const b = state.caseBuilder;
+  if (!b) return { resolved: [], totalW: 0, ev: 0, autoPriceTon: 5, finalPriceTon: 5, rtpPct: 0 };
+  const resolved = (b.items || [])
+    .map((it) => {
+      const gift = getGiftById(it.giftId);
+      if (!gift) return null;
+      return { gift, giftId: gift.id, weight: Math.max(0.05, Number(it.weight) || 1) };
+    })
+    .filter(Boolean);
+  const totalW = resolved.reduce((s, x) => s + x.weight, 0);
+  const ev = totalW > 0 ? resolved.reduce((s, x) => s + (x.weight / totalW) * x.gift.tonPrice, 0) : 0;
+  const autoPriceTon = Math.max(0.5, Number((ev / 0.93).toFixed(2)));
+  const finalPriceTon =
+    b.priceMode === 'manual' ? Math.max(0.2, Number((Number(b.manualPriceTon) || autoPriceTon).toFixed(2))) : autoPriceTon;
+  const rtpPct = finalPriceTon > 0 ? (ev / finalPriceTon) * 100 : 0;
+  return { resolved, totalW, ev, autoPriceTon, finalPriceTon, rtpPct };
+}
+
+function buildCasePreviewObject() {
+  const b = state.caseBuilder || createDefaultBuilderDraft();
+  const theme = CASE_THEMES.find((t) => t.id === b.themeId) || CASE_THEMES[0];
+  const { resolved, finalPriceTon } = getBuilderMetrics();
+  const bestGift = resolved.length ? [...resolved].sort((a, b2) => b2.gift.tonPrice - a.gift.tonPrice)[0].gift : null;
+  return {
+    id: 'preview-custom-case',
+    name: b.name.trim() || 'Твой кейс',
+    subtitle: b.subtitle.trim() || `Автор: ${b.author.trim() || '@player'}`,
+    author: b.author.trim() || '@player',
+    badge: b.badge || 'CUSTOM',
+    priceTon: finalPriceTon,
+    cooldownSec: 0,
+    accent: b.accent || theme.accent,
+    gradient: theme.gradient,
+    pattern: b.pattern || 'grid',
+    emblem: b.emblem || 'crown',
+    coverGiftId: bestGift?.id || null,
+    items: resolved,
+    isCustom: true,
+  };
+}
+
+function buildShareUrlForCase(rawDef) {
+  const token = encodeCaseShareToken(rawDef);
+  return `${window.location.origin}${window.location.pathname}#case=${token}`;
+}
+
+function renderCaseCard(c, { isPreview = false } = {}) {
+  const cooldownLeft = getCooldownLeft();
+  const coverGift = getGiftById(c.coverGiftId) || c.items?.[0]?.gift || getGifts()[0];
+  const previews = [...(c.items || [])].sort((a, b) => b.gift.tonPrice - a.gift.tonPrice).slice(0, 4);
+  const isFree = c.priceTon === 0;
+  const ctaPrice = isFree
+    ? cooldownLeft > 0
+      ? `<span data-free-cd="card" style="display:inline-flex;align-items:center;gap:4px;color:#fbbf24">${icon('clock', 14, '#fbbf24')} ${cooldownLeft}с</span>`
+      : `<span data-free-cd="card" style="color:#4ade80">БЕСПЛАТНО</span>`
+    : `<span>${fmtPrice(c.priceTon)}</span>`;
+  const patternCls = c.pattern && c.pattern !== 'none' ? `case-pattern-${esc(c.pattern)}` : '';
+  const showEmblem = c.isCustom && c.emblem && c.emblem !== 'top-gift';
+  const isMine = c.isCustom && state.myCaseIds.includes(c.id);
+
+  return `
+    <div class="case-card ${patternCls} ${isPreview ? 'is-preview' : ''}" ${isPreview ? '' : `data-action="open-case" data-case-id="${esc(c.id)}"`} style="background:${esc(c.gradient)};--case-accent:${esc(c.accent)}">
+      <div>
+        <div class="case-card-top">
+          <div style="display:flex;align-items:center;gap:5px;min-width:0">
+            <span class="case-badge" style="color:${esc(c.accent)};border-color:${esc(c.accent)}55">${esc(c.badge)}</span>
+            ${c.isCustom && c.author ? `<span class="case-author-pill" title="Автор кейса">${esc(c.author)}</span>` : ''}
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="case-count">${(c.items || []).length} подарков</span>
+            ${
+              c.isCustom && !isPreview
+                ? `<button class="case-mini-action" data-action="share-case" data-case-id="${esc(c.id)}" title="Скопировать ссылку для друзей">${icon('share2', 13)}</button>`
+                : ''
+            }
+            ${
+              isMine && !isPreview
+                ? `<button class="case-mini-action is-danger" data-action="delete-custom-case" data-case-id="${esc(c.id)}" title="Удалить мой кейс">${icon('trash2', 13)}</button>`
+                : ''
+            }
+          </div>
+        </div>
+        <div class="case-art-wrap">
+          <div class="case-glow-orb" style="background:${esc(c.accent)}"></div>
+          ${
+            c.coverImage
+              ? `<img src="${esc(c.coverImage)}" alt="${esc(c.name)}" class="case-cover-img case-cover-custom" loading="lazy" />`
+              : showEmblem
+                ? `<div class="case-emblem-medallion" style="--emblem-color:${esc(c.accent)}">${icon(c.emblem, 46, c.accent)}</div>`
+                : coverGift
+                  ? giftImgTag(coverGift, 'case-cover-img')
+                  : ''
+          }
+        </div>
+        <div class="case-mini-previews">
+          ${previews.map((p) => `<div class="case-mini-item" title="${esc(p.gift.name)}">${giftImgTag(p.gift)}</div>`).join('')}
+          ${(c.items || []).length > 4 ? `<span class="case-mini-more">+${c.items.length - 4}</span>` : ''}
+        </div>
+        <h3 class="case-name">${esc(c.name)}</h3>
+        <p class="case-sub">${esc(c.subtitle)}</p>
+      </div>
+      <div class="case-open-cta">
+        <span>Открыть кейс</span>
+        ${ctaPrice}
+      </div>
+    </div>
+  `;
+}
+
 function renderCasesTab() {
   const cases = getStarterCases();
+  const allCount = cases.length + state.customCases.length;
   const heroGifts = ['Plush Pepe', "Durov's Cap", 'Heart Locket']
     .map((n) => getGiftByName(n))
     .filter(Boolean);
-  const cooldownLeft = getCooldownLeft();
 
   return `
     <section class="hero-banner">
@@ -219,16 +401,16 @@ function renderCasesTab() {
           Крути кейсы <span>TNgifts</span> и выбивай редкие Telegram-подарки
         </h1>
         <p class="hero-desc">
-          Реальные рыночные цены TON, сотни коллекционных моделей, новый кейс «Какулька» и быстрый Апгрейд без реальных денег.
+          Реальные рыночные цены TON, сотни коллекционных моделей, конструктор своих кейсов и быстрый Апгрейд без реальных денег.
         </p>
         <div class="hero-cta-row">
           <button class="btn-primary" data-action="open-case" data-case-id="free-welcome">
             ${icon('gift', 17, '#fff')}
             Открыть Free Welcome Box
           </button>
-          <button class="btn-secondary" data-action="open-deposit">
-            ${icon('plus', 16, '#4ade80')}
-            Взять бесплатные ${currencyUnitLabel()}
+          <button class="btn-secondary" data-action="open-case-builder">
+            ${icon('plus', 16, '#38bdf8')}
+            Создать свой кейс
           </button>
         </div>
         <div class="hero-stats-row">
@@ -237,7 +419,7 @@ function renderCasesTab() {
             <span>Подарков и моделей</span>
           </div>
           <div class="hero-stat">
-            <strong>${cases.length} кейсов</strong>
+            <strong>${allCount} кейсов</strong>
             <span>Открытие до x5</span>
           </div>
           <div class="hero-stat">
@@ -272,61 +454,49 @@ function renderCasesTab() {
           ${state.openedCount > 0 ? ` · Открыто тобой: ${state.openedCount}` : ''}
         </p>
       </div>
+      <button class="btn-secondary" data-action="open-case-builder">
+        ${icon('palette', 15, '#38bdf8')}
+        Создать кейс
+      </button>
     </div>
 
     <div class="cases-grid">
-      ${cases
-        .map((c) => {
-          const coverGift = getGiftById(c.coverGiftId) || c.items[0].gift;
-          const previews = [...c.items]
-            .sort((a, b) => b.gift.tonPrice - a.gift.tonPrice)
-            .slice(0, 4);
-          const isFree = c.priceTon === 0;
-          const ctaPrice = isFree
-            ? cooldownLeft > 0
-              ? `<span data-free-cd="card" style="display:inline-flex;align-items:center;gap:4px;color:#fbbf24">${icon('clock', 14, '#fbbf24')} ${cooldownLeft}с</span>`
-              : `<span data-free-cd="card" style="color:#4ade80">БЕСПЛАТНО</span>`
-            : `<span>${fmtPrice(c.priceTon)}</span>`;
-
-          return `
-            <div class="case-card" data-action="open-case" data-case-id="${c.id}" style="background:${c.gradient};--case-accent:${c.accent}">
-              <div>
-                <div class="case-card-top">
-                  <span class="case-badge" style="color:${c.accent};border-color:${c.accent}55">${esc(c.badge)}</span>
-                  <span class="case-count">${c.items.length} подарков</span>
-                </div>
-                  <div class="case-art-wrap">
-                    <div class="case-glow-orb" style="background:${c.accent}"></div>
-                    ${
-                      c.coverImage
-                        ? `<img src="${esc(c.coverImage)}" alt="${esc(c.name)}" class="case-cover-img case-cover-custom" loading="lazy" />`
-                        : giftImgTag(coverGift, 'case-cover-img')
-                    }
-                  </div>
-                <div class="case-mini-previews">
-                  ${previews
-                    .map(
-                      (p) => `
-                    <div class="case-mini-item" title="${esc(p.gift.name)}">
-                      ${giftImgTag(p.gift)}
-                    </div>
-                  `
-                    )
-                    .join('')}
-                  ${c.items.length > 4 ? `<span class="case-mini-more">+${c.items.length - 4}</span>` : ''}
-                </div>
-                <h3 class="case-name">${esc(c.name)}</h3>
-                <p class="case-sub">${esc(c.subtitle)}</p>
-              </div>
-              <div class="case-open-cta">
-                <span>Открыть кейс</span>
-                ${ctaPrice}
-              </div>
-            </div>
-          `;
-        })
-        .join('')}
+      ${cases.map((c) => renderCaseCard(c)).join('')}
     </div>
+
+    <div id="community-cases-section" class="section-head" style="margin-top:34px">
+      <div>
+        <h2 class="section-title" style="display:flex;align-items:center;gap:9px">
+          ${icon('sparkles', 20, '#fbbf24')}
+          Кейсы игроков (${state.customCases.length})
+        </h2>
+        <p class="section-sub">
+          ${
+            state.serverCommunitySync
+              ? 'Общая витрина: все созданные кейсы сразу видны другим игрокам'
+              : 'Создавай свои кейсы и отправляй ссылку друзьям — они откроются в любом браузере'
+          }
+        </p>
+      </div>
+      <button class="btn-primary" data-action="open-case-builder">
+        ${icon('plus', 16, '#fff')}
+        Новый кейс
+      </button>
+    </div>
+
+    ${
+      state.customCases.length
+        ? `<div class="cases-grid">${state.customCases.map((c) => renderCaseCard(c)).join('')}</div>`
+        : `
+          <div class="community-empty-box">
+            <div>
+              <strong>Пока нет пользовательских кейсов</strong>
+              <p>Собери свой кейс из любых подарков и моделей, выбери дизайн и поделись с другими игроками!</p>
+            </div>
+            <button class="btn-primary" data-action="open-case-builder">${icon('palette', 16, '#fff')}Собрать первый кейс</button>
+          </div>
+        `
+    }
   `;
 }
 
@@ -866,7 +1036,7 @@ function renderTrackSellPill(entry) {
 }
 
 function renderCaseModal() {
-  const caseData = getStarterCases().find((c) => c.id === state.activeCaseId);
+  const caseData = findCaseById(state.activeCaseId);
   if (!caseData) return '';
 
   const count = caseData.priceTon === 0 ? 1 : state.openCount;
@@ -900,9 +1070,10 @@ function renderCaseModal() {
       <div class="modal-panel">
         <div class="modal-header">
           <div>
-            <div style="display:flex;align-items:center;gap:10px">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <h2 style="font-size:22px;font-weight:800;font-family:'Unbounded','Manrope',sans-serif">${esc(caseData.name)}</h2>
               <span class="case-badge" style="border-color:${caseData.accent};color:${caseData.accent}">${esc(caseData.badge)}</span>
+              ${caseData.isCustom ? `<button class="btn-secondary" data-action="share-case" data-case-id="${esc(caseData.id)}" style="padding:5px 10px;font-size:11.5px">${icon('share2', 13, '#38bdf8')}Поделиться</button>` : ''}
             </div>
             <p style="font-size:13px;color:#94a3b8;margin-top:4px">${esc(caseData.subtitle)}</p>
           </div>
@@ -1226,6 +1397,220 @@ function renderModelsModal() {
   `;
 }
 
+function getFilteredBuilderCatalog() {
+  const b = state.caseBuilder || createDefaultBuilderDraft();
+  const q = (b.search || '').trim().toLowerCase();
+  return getGifts()
+    .filter((g) => {
+      if (b.quickFilter === 'poop' && g.baseName !== 'Happy Brownie') return false;
+      if (b.quickFilter === 'top' && g.tonPrice < 100) return false;
+      if (b.quickFilter === 'cheap' && g.tonPrice > 10) return false;
+      if (q && !g.name.toLowerCase().includes(q) && !(g.baseName || '').toLowerCase().includes(q)) return false;
+      return true;
+    })
+    .slice(0, 60);
+}
+
+function renderCaseBuilderPickerCards() {
+  const b = state.caseBuilder;
+  const addedSet = new Set((b?.items || []).map((i) => i.giftId));
+  const list = getFilteredBuilderCatalog();
+  if (!list.length) {
+    return `<div style="grid-column:1/-1;padding:24px;text-align:center;color:#94a3b8;font-size:12px">Подарки не найдены</div>`;
+  }
+  return list
+    .map((g) => {
+      const rCfg = RARITY_CONFIG[g.rarity];
+      const added = addedSet.has(g.id);
+      return `
+        <button class="gift-tile cb-picker-tile ${added ? 'is-added' : ''}" data-action="cb-add-item" data-gift-id="${esc(g.id)}" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg}">
+          <span class="cb-add-badge">${added ? '✓' : '+'}</span>
+          ${giftImgTag(g, '', 'width:46px;height:46px')}
+          <div class="gift-tile-name">${esc(g.name)}</div>
+          <div class="gift-tile-price">${fmtPrice(g.tonPrice)}</div>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function renderCaseBuilderModal() {
+  if (!state.showCaseBuilder) return '';
+  if (!state.caseBuilder) state.caseBuilder = createDefaultBuilderDraft();
+  const b = state.caseBuilder;
+  const { resolved, totalW, ev, autoPriceTon, finalPriceTon, rtpPct } = getBuilderMetrics();
+  const previewCase = buildCasePreviewObject();
+
+  return `
+    <div class="modal-backdrop" data-action="close-builder-backdrop">
+      <div class="modal-panel cb-modal-panel">
+        <div class="modal-header">
+          <div>
+            <h2 style="font-size:20px;font-weight:800;display:flex;align-items:center;gap:8px">
+              ${icon('palette', 20, '#38bdf8')}
+              Конструктор своего кейса
+            </h2>
+            <p style="font-size:12px;color:#94a3b8;margin-top:2px">
+              Придумай название, оформи обложку без загрузки фото и выбери любые подарки или модели
+            </p>
+          </div>
+          <button class="close-btn" data-action="close-builder" aria-label="Закрыть">${icon('x', 18)}</button>
+        </div>
+
+        <div class="cb-layout">
+          <div class="cb-left">
+            <div class="cb-preview-stage">
+              <div class="cb-section-label">Живой предпросмотр</div>
+              <div id="cb-preview-slot" class="cb-preview-wrap">
+                ${renderCaseCard(previewCase, { isPreview: true })}
+              </div>
+            </div>
+
+            <div class="cb-form-group">
+              <label class="cb-label" for="cb-name">Название кейса</label>
+              <input id="cb-name" class="cb-input" type="text" maxlength="36" placeholder="Например: Королевский Пепе" value="${esc(b.name)}" />
+            </div>
+
+            <div class="cb-two-cols">
+              <div class="cb-form-group">
+                <label class="cb-label" for="cb-author">Твой ник</label>
+                <input id="cb-author" class="cb-input" type="text" maxlength="24" placeholder="@player" value="${esc(b.author)}" />
+              </div>
+              <div class="cb-form-group">
+                <label class="cb-label">Бейдж</label>
+                <div class="cb-chips-row">
+                  ${CASE_BADGES.map(
+                    (badge) => `<button class="cb-chip ${b.badge === badge ? 'active' : ''}" data-action="cb-set-badge" data-val="${badge}">${badge}</button>`
+                  ).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="cb-form-group">
+              <label class="cb-label" for="cb-subtitle">Описание (необязательно)</label>
+              <input id="cb-subtitle" class="cb-input" type="text" maxlength="90" placeholder="Короткое описание дропов..." value="${esc(b.subtitle)}" />
+            </div>
+
+            <div class="cb-form-group">
+              <label class="cb-label">Фон обложки</label>
+              <div class="cb-swatches-grid">
+                ${CASE_THEMES.map(
+                  (t) => `
+                  <button class="cb-theme-swatch ${b.themeId === t.id ? 'active' : ''}" data-action="cb-set-theme" data-val="${t.id}" style="background:${t.gradient};--sw-accent:${t.accent}" title="${t.label}">
+                    <span>${t.label}</span>
+                  </button>
+                `
+                ).join('')}
+              </div>
+            </div>
+
+            <div class="cb-two-cols">
+              <div class="cb-form-group">
+                <label class="cb-label">Цвет свечения</label>
+                <div class="cb-color-dots">
+                  ${CASE_ACCENTS.map(
+                    (col) => `<button class="cb-color-dot ${b.accent === col ? 'active' : ''}" data-action="cb-set-accent" data-val="${col}" style="background:${col}"></button>`
+                  ).join('')}
+                </div>
+              </div>
+              <div class="cb-form-group">
+                <label class="cb-label">Узор фона</label>
+                <div class="cb-chips-row">
+                  ${CASE_PATTERNS.map(
+                    (p) => `<button class="cb-chip ${b.pattern === p.id ? 'active' : ''}" data-action="cb-set-pattern" data-val="${p.id}">${p.label}</button>`
+                  ).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="cb-form-group">
+              <label class="cb-label">Символ на обложке</label>
+              <div class="cb-chips-row">
+                ${CASE_EMBLEMS.map(
+                  (em) => `<button class="cb-chip ${b.emblem === em.id ? 'active' : ''}" data-action="cb-set-emblem" data-val="${em.id}">${em.label}</button>`
+                ).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="cb-right">
+            <div class="cb-picker-box">
+              <div class="cb-picker-head">
+                <span class="cb-label" style="margin:0">Добавить подарки и модели</span>
+                <div class="cb-chips-row">
+                  ${[
+                    ['all', 'Все'],
+                    ['top', 'Топ'],
+                    ['poop', 'Какашки'],
+                    ['cheap', 'До 10 TON'],
+                  ]
+                    .map(([k, lbl]) => `<button class="cb-chip ${b.quickFilter === k ? 'active' : ''}" data-action="cb-set-filter" data-val="${k}">${lbl}</button>`)
+                    .join('')}
+                </div>
+              </div>
+              <div class="search-input-wrap" style="padding:7px 10px">
+                ${icon('search', 14, '#64748b')}
+                <input id="cb-search" type="text" placeholder="Поиск подарка или модели (Pepe, Deadpoo, Cap...)" value="${esc(b.search)}" />
+              </div>
+              <div id="cb-picker-grid" class="cb-picker-grid">
+                ${renderCaseBuilderPickerCards()}
+              </div>
+            </div>
+
+            <div class="cb-selected-box">
+              <div class="cb-picker-head">
+                <span class="cb-label" style="margin:0">Содержимое кейса (${resolved.length}/20)</span>
+                <span id="cb-rtp-summary" style="font-size:11px;color:#94a3b8">Ср. дроп: ${fmtPrice(ev)} · RTP ${rtpPct.toFixed(0)}%</span>
+              </div>
+              <div class="cb-selected-list">
+                ${
+                  resolved.length === 0
+                    ? `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px">Выбери минимум 2 подарка сверху</div>`
+                    : resolved
+                        .map(({ gift, weight }, idx) => {
+                          const chance = totalW > 0 ? ((weight / totalW) * 100).toFixed(2) : '0.00';
+                          return `
+                            <div class="cb-selected-row">
+                              ${giftImgTag(gift, '', 'width:34px;height:34px')}
+                              <div class="cb-sel-info">
+                                <div class="cb-sel-name">${esc(gift.name)}</div>
+                                <div class="cb-sel-price">${fmtPrice(gift.tonPrice)}</div>
+                              </div>
+                              <div class="cb-sel-weight">
+                                <input class="cb-weight-inp" type="number" min="0.1" max="500" step="0.5" data-cb-weight-idx="${idx}" value="${weight}" title="Вес выпадения" />
+                                <span class="cb-chance-pill" data-cb-chance-idx="${idx}">${chance}%</span>
+                              </div>
+                              <button class="cb-remove-btn" data-action="cb-remove-item" data-idx="${idx}" title="Убрать">${icon('x', 14)}</button>
+                            </div>
+                          `;
+                        })
+                        .join('')
+                }
+              </div>
+            </div>
+
+            <div class="cb-price-footer">
+              <div class="cb-price-modes">
+                <button class="cb-chip ${b.priceMode === 'auto' ? 'active' : ''}" data-action="cb-set-price-mode" data-val="auto">Авто-цена (${fmtPrice(autoPriceTon)})</button>
+                <button class="cb-chip ${b.priceMode === 'manual' ? 'active' : ''}" data-action="cb-set-price-mode" data-val="manual">Своя цена</button>
+                ${
+                  b.priceMode === 'manual'
+                    ? `<input id="cb-manual-price" class="cb-input" style="width:92px;padding:5px 8px" type="number" min="0.2" max="50000" step="0.5" value="${b.manualPriceTon}" />`
+                    : ''
+                }
+              </div>
+              <button class="btn-upgrade-go" data-action="cb-publish" ${resolved.length < 2 ? 'disabled' : ''}>
+                ${icon('sparkles', 17, '#052e16')}
+                <span>Опубликовать кейс (${fmtPrice(finalPriceTon)})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderApp() {
   const prevWinY = window.scrollY;
   const prevModal = document.querySelector('.modal-panel');
@@ -1324,6 +1709,7 @@ function renderApp() {
         ${state.activeCaseId ? renderCaseModal() : ''}
         ${renderDepositModal()}
         ${renderModelsModal()}
+        ${renderCaseBuilderModal()}
       </div>
       <div id="toast-root"></div>
     </div>
@@ -1422,6 +1808,79 @@ function bindDynamicInputs() {
     addSlider.addEventListener('input', () => syncAddSlider(false));
     addSlider.addEventListener('change', () => syncAddSlider(true));
   }
+
+  function syncBuilderPreviewDom() {
+    const slot = document.getElementById('cb-preview-slot');
+    if (slot) slot.innerHTML = renderCaseCard(buildCasePreviewObject(), { isPreview: true });
+    const rtpEl = document.getElementById('cb-rtp-summary');
+    const { ev, rtpPct, finalPriceTon } = getBuilderMetrics();
+    if (rtpEl) rtpEl.textContent = `Ср. дроп: ${fmtPrice(ev)} · RTP ${rtpPct.toFixed(0)}%`;
+    const pubBtn = document.querySelector('[data-action="cb-publish"] span');
+    if (pubBtn) pubBtn.textContent = `Опубликовать кейс (${fmtPrice(finalPriceTon)})`;
+  }
+
+  const cbName = document.getElementById('cb-name');
+  if (cbName) {
+    cbName.addEventListener('input', (e) => {
+      if (!state.caseBuilder) return;
+      state.caseBuilder.name = e.target.value;
+      syncBuilderPreviewDom();
+    });
+  }
+
+  const cbAuthor = document.getElementById('cb-author');
+  if (cbAuthor) {
+    cbAuthor.addEventListener('input', (e) => {
+      if (!state.caseBuilder) return;
+      state.caseBuilder.author = e.target.value;
+      syncBuilderPreviewDom();
+    });
+  }
+
+  const cbSubtitle = document.getElementById('cb-subtitle');
+  if (cbSubtitle) {
+    cbSubtitle.addEventListener('input', (e) => {
+      if (!state.caseBuilder) return;
+      state.caseBuilder.subtitle = e.target.value;
+      syncBuilderPreviewDom();
+    });
+  }
+
+  const cbSearch = document.getElementById('cb-search');
+  if (cbSearch) {
+    cbSearch.addEventListener('input', (e) => {
+      if (!state.caseBuilder) return;
+      state.caseBuilder.search = e.target.value;
+      const grid = document.getElementById('cb-picker-grid');
+      if (grid) grid.innerHTML = renderCaseBuilderPickerCards();
+    });
+  }
+
+  const cbManualPrice = document.getElementById('cb-manual-price');
+  if (cbManualPrice) {
+    cbManualPrice.addEventListener('input', (e) => {
+      if (!state.caseBuilder) return;
+      state.caseBuilder.manualPriceTon = Number(e.target.value) || 0.2;
+      syncBuilderPreviewDom();
+    });
+  }
+
+  document.querySelectorAll('[data-cb-weight-idx]').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      if (!state.caseBuilder) return;
+      const idx = Number(e.target.dataset.cbWeightIdx);
+      const val = Math.max(0.05, Number(e.target.value) || 0.05);
+      if (state.caseBuilder.items[idx]) {
+        state.caseBuilder.items[idx].weight = val;
+        const { resolved, totalW } = getBuilderMetrics();
+        resolved.forEach((item, i) => {
+          const chEl = document.querySelector(`[data-cb-chance-idx="${i}"]`);
+          if (chEl) chEl.textContent = `${totalW > 0 ? ((item.weight / totalW) * 100).toFixed(2) : '0.00'}%`;
+        });
+        syncBuilderPreviewDom();
+      }
+    });
+  });
 
   const promoForm = document.getElementById('promo-form');
   if (promoForm) {
@@ -1538,7 +1997,7 @@ function buildSmartReel(caseData, winner) {
 let spinRaf = null;
 function startCaseSpin() {
   if (state.spinning) return;
-  const caseData = getStarterCases().find((c) => c.id === state.activeCaseId);
+  const caseData = findCaseById(state.activeCaseId);
   if (!caseData) return;
 
   const count = caseData.priceTon === 0 ? 1 : state.openCount;
@@ -1920,7 +2379,7 @@ function syncOpenCaseAfterSell() {
     const slot = document.getElementById(`roulette-sell-slot-${idx}`);
     if (slot) slot.innerHTML = renderTrackSellPill(entry);
   });
-  const caseData = getStarterCases().find((c) => c.id === state.activeCaseId);
+  const caseData = findCaseById(state.activeCaseId);
   const actionsWrap = document.getElementById('spin-actions-wrap');
   if (caseData && actionsWrap) {
     const count = caseData.priceTon === 0 ? 1 : state.openCount;
@@ -1970,7 +2429,7 @@ document.addEventListener('click', (e) => {
     state.soldWonUids = {};
     state.lastReels = null;
     state.lastTrackOffsets = null;
-    const c = getStarterCases().find((x) => x.id === state.activeCaseId);
+    const c = findCaseById(state.activeCaseId);
     if (c) {
       c.items.forEach(({ gift }) => {
         const img = new Image();
@@ -2155,12 +2614,226 @@ document.addEventListener('click', (e) => {
     }
   } else if (action === 'run-upgrade') {
     runUpgradeSpin();
+  } else if (action === 'open-case-builder') {
+    sound.tap();
+    if (!state.caseBuilder) state.caseBuilder = createDefaultBuilderDraft();
+    state.showCaseBuilder = true;
+    renderApp();
+  } else if (action === 'close-builder' || (action === 'close-builder-backdrop' && e.target === actEl)) {
+    sound.tap();
+    state.showCaseBuilder = false;
+    renderApp();
+  } else if (action === 'cb-set-theme') {
+    sound.tap();
+    const t = CASE_THEMES.find((x) => x.id === actEl.dataset.val);
+    if (t && state.caseBuilder) {
+      state.caseBuilder.themeId = t.id;
+      state.caseBuilder.accent = t.accent;
+      renderApp();
+    }
+  } else if (action === 'cb-set-accent') {
+    sound.tap();
+    if (state.caseBuilder) {
+      state.caseBuilder.accent = actEl.dataset.val || '#38BDF8';
+      renderApp();
+    }
+  } else if (action === 'cb-set-pattern') {
+    sound.tap();
+    if (state.caseBuilder) {
+      state.caseBuilder.pattern = actEl.dataset.val || 'grid';
+      renderApp();
+    }
+  } else if (action === 'cb-set-emblem') {
+    sound.tap();
+    if (state.caseBuilder) {
+      state.caseBuilder.emblem = actEl.dataset.val || 'crown';
+      renderApp();
+    }
+  } else if (action === 'cb-set-badge') {
+    sound.tap();
+    if (state.caseBuilder) {
+      state.caseBuilder.badge = actEl.dataset.val || 'CUSTOM';
+      renderApp();
+    }
+  } else if (action === 'cb-set-filter') {
+    sound.tap();
+    if (state.caseBuilder) {
+      state.caseBuilder.quickFilter = actEl.dataset.val || 'all';
+      renderApp();
+    }
+  } else if (action === 'cb-add-item') {
+    if (!state.caseBuilder) return;
+    const gid = actEl.dataset.giftId;
+    if (!gid) return;
+    const existingIdx = state.caseBuilder.items.findIndex((i) => i.giftId === gid);
+    if (existingIdx >= 0) {
+      if (state.caseBuilder.items.length > 2) {
+        sound.tap();
+        state.caseBuilder.items.splice(existingIdx, 1);
+        renderApp();
+      }
+      return;
+    }
+    if (state.caseBuilder.items.length >= 20) {
+      sound.fail();
+      showToast('Максимум 20 подарков в одном кейсе!');
+      return;
+    }
+    sound.tap();
+    const g = getGiftById(gid);
+    const defaultWeight = g && g.tonPrice >= 300 ? 1 : g && g.tonPrice >= 50 ? 5 : 15;
+    state.caseBuilder.items.push({ giftId: gid, weight: defaultWeight });
+    renderApp();
+  } else if (action === 'cb-remove-item') {
+    if (!state.caseBuilder) return;
+    const idx = Number(actEl.dataset.idx);
+    sound.tap();
+    state.caseBuilder.items.splice(idx, 1);
+    renderApp();
+  } else if (action === 'cb-set-price-mode') {
+    if (!state.caseBuilder) return;
+    sound.tap();
+    state.caseBuilder.priceMode = actEl.dataset.val === 'manual' ? 'manual' : 'auto';
+    if (state.caseBuilder.priceMode === 'manual') {
+      state.caseBuilder.manualPriceTon = getBuilderMetrics().autoPriceTon;
+    }
+    renderApp();
+  } else if (action === 'cb-publish') {
+    publishBuilderCase();
+  } else if (action === 'share-case') {
+    e.stopPropagation();
+    const cid = actEl.dataset.caseId;
+    const found = findCaseById(cid);
+    if (found && found.rawDef) {
+      const shareUrl = buildShareUrlForCase(found.rawDef);
+      navigator.clipboard?.writeText(shareUrl).catch(() => {});
+      sound.coin();
+      showToast('Ссылка на кейс скопирована! Отправь её друзьям.');
+    }
+  } else if (action === 'delete-custom-case') {
+    e.stopPropagation();
+    const cid = actEl.dataset.caseId;
+    sound.tap();
+    removeCustomCase(cid);
   }
 });
 
+async function publishBuilderCase() {
+  const b = state.caseBuilder;
+  if (!b) return;
+  const name = b.name.trim() || 'Кейс игрока';
+  const { resolved, finalPriceTon } = getBuilderMetrics();
+  if (resolved.length < 2) {
+    sound.fail();
+    showToast('Добавь минимум 2 подарка в кейс!');
+    return;
+  }
+  const theme = CASE_THEMES.find((t) => t.id === b.themeId) || CASE_THEMES[0];
+  const bestGift = [...resolved].sort((a, b2) => b2.gift.tonPrice - a.gift.tonPrice)[0].gift;
+  const rawDef = {
+    id: `user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name: name.slice(0, 36),
+    subtitle: b.subtitle.trim().slice(0, 90) || `Автор: ${b.author.trim() || '@player'}`,
+    author: (b.author.trim() || '@player').slice(0, 24),
+    badge: b.badge || 'CUSTOM',
+    priceTon: finalPriceTon,
+    accent: b.accent || theme.accent,
+    gradient: theme.gradient,
+    pattern: b.pattern || 'grid',
+    emblem: b.emblem || 'crown',
+    coverGiftId: bestGift.id,
+    items: resolved.map((x) => ({ giftId: x.giftId, weight: x.weight })),
+    createdAt: Date.now(),
+    isCustom: true,
+  };
+
+  const hydrated = hydrateCustomCase(rawDef);
+  if (!hydrated) return;
+
+  state.customCases = [hydrated, ...state.customCases.filter((c) => c.id !== hydrated.id)];
+  if (!state.myCaseIds.includes(hydrated.id)) {
+    state.myCaseIds = [hydrated.id, ...state.myCaseIds];
+  }
+  const local = getLocalCustomCasesRaw();
+  const nextRaw = [rawDef, ...local.list.filter((c) => c.id !== rawDef.id)].slice(0, 40);
+  saveLocalCustomCases(nextRaw, state.myCaseIds);
+
+  const serverRes = await publishCommunityCaseToServer(rawDef);
+  const shareUrl = buildShareUrlForCase(rawDef);
+  navigator.clipboard?.writeText(shareUrl).catch(() => {});
+
+  state.showCaseBuilder = false;
+  state.caseBuilder = createDefaultBuilderDraft();
+  state.tab = 'cases';
+  sound.win('rare');
+  renderApp();
+  showToast(
+    serverRes.serverSync
+      ? `Кейс «${hydrated.name}» опубликован для всех игроков!`
+      : `Кейс «${hydrated.name}» создан! Ссылка для друзей скопирована.`
+  );
+}
+
+async function removeCustomCase(cid) {
+  state.customCases = state.customCases.filter((c) => c.id !== cid);
+  state.myCaseIds = state.myCaseIds.filter((id) => id !== cid);
+  const local = getLocalCustomCasesRaw();
+  saveLocalCustomCases(
+    local.list.filter((c) => c.id !== cid),
+    state.myCaseIds
+  );
+  if (state.activeCaseId === cid) state.activeCaseId = null;
+  await deleteCommunityCaseFromServer(cid);
+  renderApp();
+  showToast('Пользовательский кейс удалён');
+}
+
+async function syncCommunityCases() {
+  const local = getLocalCustomCasesRaw();
+  state.myCaseIds = local.myIds;
+
+  const { cases: remoteRaw, serverSync } = await loadCommunityCases();
+  state.serverCommunitySync = serverSync;
+
+  const byCaseId = new Map();
+  remoteRaw.forEach((raw) => {
+    const h = hydrateCustomCase(raw);
+    if (h) byCaseId.set(h.id, h);
+  });
+  local.list.forEach((raw) => {
+    const h = hydrateCustomCase(raw);
+    if (h && !byCaseId.has(h.id)) byCaseId.set(h.id, h);
+  });
+
+  if (window.location.hash.startsWith('#case=')) {
+    const token = window.location.hash.slice(6);
+    const decoded = decodeCaseShareToken(token);
+    if (decoded) {
+      const h = hydrateCustomCase(decoded);
+      if (h) {
+        byCaseId.set(h.id, h);
+        const mergedLocal = [decoded, ...local.list.filter((c) => c.id !== decoded.id)].slice(0, 40);
+        saveLocalCustomCases(mergedLocal, state.myCaseIds);
+        state.activeCaseId = h.id;
+        showToast(`Открыт кейс от ${h.author}: «${h.name}»`);
+      }
+    }
+    try {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch {
+      // ignore
+    }
+  }
+
+  state.customCases = [...byCaseId.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (state.activeModelsGift) {
+  if (state.showCaseBuilder) {
+    state.showCaseBuilder = false;
+    renderApp();
+  } else if (state.activeModelsGift) {
     state.activeModelsGift = null;
     renderApp();
   } else if (state.showDeposit) {
@@ -2175,6 +2848,7 @@ document.addEventListener('keydown', (e) => {
 async function init() {
   loadSaved();
   await loadGiftsDatabase();
+  await syncCommunityCases();
   if (state.inventory.length) {
     state.inventory = state.inventory.map((entry) => {
       const fresh = (entry.gift?.id && getGiftById(entry.gift.id)) || (entry.gift?.name && getGiftByName(entry.gift.name));

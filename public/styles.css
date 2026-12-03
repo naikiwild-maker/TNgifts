@@ -2999,3 +2999,417 @@ select {
     grid-template-columns: repeat(2, 1fr) !important;
   }
 }
+
+
+/* Custom Case Art Patterns, Emblems & Builder */
+.case-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.case-card.case-pattern-grid::before,
+.case-card.case-pattern-rays::before,
+.case-card.case-pattern-dots::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.28;
+}
+
+.case-card.case-pattern-grid::before {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.case-card.case-pattern-rays::before {
+  background-image: repeating-conic-gradient(
+    from 0deg at 50% 42%,
+    rgba(255, 255, 255, 0.07) 0deg 10deg,
+    transparent 10deg 28deg
+  );
+}
+
+.case-card.case-pattern-dots::before {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1.2px, transparent 1.2px);
+  background-size: 16px 16px;
+}
+
+.case-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.case-card.is-preview {
+  cursor: default;
+  transform: none !important;
+}
+
+.case-author-pill {
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(226, 232, 240, 0.85);
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 2px 7px;
+  border-radius: 999px;
+  max-width: 96px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.case-mini-action {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: rgba(2, 6, 23, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-muted);
+  transition: all 0.15s ease;
+}
+
+.case-mini-action:hover {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.case-mini-action.is-danger:hover {
+  color: #fb7185;
+  border-color: rgba(244, 63, 94, 0.5);
+}
+
+.case-emblem-medallion {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border-radius: 26px;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.16), rgba(6, 10, 20, 0.72));
+  border: 1.5px solid color-mix(in srgb, var(--emblem-color, #38bdf8) 55%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 14px 32px rgba(0, 0, 0, 0.55),
+    0 0 28px color-mix(in srgb, var(--emblem-color, #38bdf8) 32%, transparent);
+}
+
+.community-empty-box {
+  background: rgba(10, 15, 28, 0.8);
+  border: 1px dashed rgba(148, 163, 184, 0.25);
+  border-radius: 20px;
+  padding: 26px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.community-empty-box strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.community-empty-box p {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* Case Builder Modal */
+.cb-modal-panel {
+  max-width: 1020px !important;
+}
+
+.cb-layout {
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.cb-left,
+.cb-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cb-preview-stage {
+  background: rgba(5, 8, 17, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 18px;
+  padding: 12px;
+}
+
+.cb-section-label,
+.cb-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.cb-preview-wrap .case-card {
+  padding: 14px;
+}
+
+.cb-form-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.cb-two-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.cb-input {
+  width: 100%;
+  background: #060a14;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 10px;
+  padding: 8px 11px;
+  font-size: 13px;
+  outline: none;
+  color: var(--text-main);
+}
+
+.cb-input:focus {
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.cb-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cb-chip {
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  transition: all 0.14s ease;
+}
+
+.cb-chip.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.cb-swatches-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.cb-theme-swatch {
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 2px 4px;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.cb-theme-swatch.active {
+  border-color: var(--sw-accent, #38bdf8);
+  box-shadow: 0 0 0 1px var(--sw-accent, #38bdf8);
+  transform: translateY(-1px);
+}
+
+.cb-color-dots {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.cb-color-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  transition: transform 0.14s ease;
+}
+
+.cb-color-dot.active {
+  border-color: #fff;
+  transform: scale(1.12);
+}
+
+.cb-picker-box,
+.cb-selected-box {
+  background: rgba(6, 10, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cb-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cb-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 215px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.cb-picker-tile {
+  position: relative;
+  padding: 8px 6px !important;
+  border-radius: 11px !important;
+}
+
+.cb-picker-tile.is-added {
+  border-color: #34d399 !important;
+  box-shadow: inset 0 0 0 1px #34d399;
+}
+
+.cb-add-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.85);
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  color: #34d399;
+}
+
+.cb-selected-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.cb-selected-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.cb-sel-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.cb-sel-name {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cb-sel-price {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  color: #38bdf8;
+}
+
+.cb-sel-weight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cb-weight-inp {
+  width: 56px;
+  background: #060a14;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 7px;
+  padding: 4px 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.cb-chance-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #34d399;
+  min-width: 52px;
+  text-align: right;
+}
+
+.cb-remove-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.cb-remove-btn:hover {
+  color: #fb7185;
+  background: rgba(244, 63, 94, 0.14);
+}
+
+.cb-price-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cb-price-modes {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .cb-layout {
+    grid-template-columns: 1fr;
+  }
+  .cb-picker-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

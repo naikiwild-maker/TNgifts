@@ -361,6 +361,173 @@ export function rollCaseItem(caseData) {
   return caseData.items[caseData.items.length - 1].gift;
 }
 
+export const CASE_THEMES = [
+  { id: 'cyan', label: 'Кибер Синий', accent: '#38BDF8', gradient: 'linear-gradient(135deg, #0C4A6E 0%, #0F172A 65%, #082F49 100%)' },
+  { id: 'gold', label: 'Королевский', accent: '#FBBF24', gradient: 'linear-gradient(135deg, #451A03 0%, #0F172A 60%, #78350F 100%)' },
+  { id: 'emerald', label: 'Изумруд', accent: '#34D399', gradient: 'linear-gradient(135deg, #064E3B 0%, #0F172A 65%, #022C22 100%)' },
+  { id: 'violet', label: 'Аметист', accent: '#A855F7', gradient: 'linear-gradient(135deg, #4C1D95 0%, #0F172A 65%, #2E1065 100%)' },
+  { id: 'crimson', label: 'Рубин', accent: '#F43F5E', gradient: 'linear-gradient(135deg, #881337 0%, #0F172A 65%, #4C0519 100%)' },
+  { id: 'pink', label: 'Неон Роза', accent: '#EC4899', gradient: 'linear-gradient(135deg, #831843 0%, #0F172A 65%, #500724 100%)' },
+  { id: 'sunset', label: 'Янтарь', accent: '#FB923C', gradient: 'linear-gradient(135deg, #7C2D12 0%, #0F172A 65%, #431407 100%)' },
+  { id: 'slate', label: 'Обсидиан', accent: '#94A3B8', gradient: 'linear-gradient(135deg, #1E293B 0%, #090D16 65%, #0F172A 100%)' },
+];
+
+export const CASE_ACCENTS = ['#38BDF8', '#34D399', '#FBBF24', '#A855F7', '#F43F5E', '#FB923C'];
+
+export const CASE_PATTERNS = [
+  { id: 'grid', label: 'Сетка' },
+  { id: 'rays', label: 'Лучи' },
+  { id: 'dots', label: 'Точки' },
+  { id: 'none', label: 'Чистый' },
+];
+
+export const CASE_EMBLEMS = [
+  { id: 'top-gift', label: 'Топ дроп' },
+  { id: 'crown', label: 'Корона' },
+  { id: 'sparkles', label: 'Искры' },
+  { id: 'flame', label: 'Огонь' },
+  { id: 'zap', label: 'Молния' },
+  { id: 'gift', label: 'Коробка' },
+];
+
+export const CASE_BADGES = ['CUSTOM', 'TOP', 'LUCK', 'VIP', 'HOT', 'MEME'];
+
+export function hydrateCustomCase(raw) {
+  if (!raw || !Array.isArray(raw.items)) return null;
+  const resolvedItems = raw.items
+    .map((it) => {
+      const gid = Array.isArray(it) ? it[0] : it.giftId;
+      const w = Array.isArray(it) ? it[1] : it.weight;
+      const gift = byId[gid];
+      if (!gift) return null;
+      return { gift, weight: Math.max(0.05, Number(w) || 1) };
+    })
+    .filter(Boolean);
+  if (resolvedItems.length < 2) return null;
+  const bestGift = [...resolvedItems].sort((a, b) => b.gift.tonPrice - a.gift.tonPrice)[0].gift;
+  return {
+    id: String(raw.id || `user-${raw.createdAt || Date.now()}`),
+    name: String(raw.name || 'Мой кейс').slice(0, 36),
+    subtitle: String(raw.subtitle || `Кейс игрока ${raw.author || '@player'}`).slice(0, 90),
+    author: String(raw.author || '@player').slice(0, 24),
+    badge: String(raw.badge || 'CUSTOM').slice(0, 10),
+    priceTon: Math.max(0.2, Number(Number(raw.priceTon || 5).toFixed(2))),
+    cooldownSec: 0,
+    accent: raw.accent || '#38BDF8',
+    gradient: raw.gradient || CASE_THEMES[0].gradient,
+    pattern: raw.pattern || 'grid',
+    emblem: raw.emblem || 'top-gift',
+    coverGiftId: raw.coverGiftId || bestGift.id,
+    items: resolvedItems,
+    createdAt: Number(raw.createdAt) || Date.now(),
+    isCustom: true,
+    rawDef: raw,
+  };
+}
+
+export function encodeCaseShareToken(raw) {
+  const compact = {
+    id: raw.id,
+    n: raw.name,
+    s: raw.subtitle || '',
+    a: raw.author || '@player',
+    b: raw.badge || 'CUSTOM',
+    p: Number(raw.priceTon) || 5,
+    ac: raw.accent,
+    g: raw.gradient,
+    pt: raw.pattern || 'grid',
+    em: raw.emblem || 'top-gift',
+    cg: raw.coverGiftId || null,
+    c: raw.createdAt || Date.now(),
+    it: (raw.items || []).map((x) => [x.giftId, x.weight]),
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(compact));
+  let bin = '';
+  bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function decodeCaseShareToken(token) {
+  try {
+    const b64 = token.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const bin = atob(b64 + pad);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const d = JSON.parse(new TextDecoder().decode(bytes));
+    if (!d || !Array.isArray(d.it)) return null;
+    return {
+      id: String(d.id || `shared-${Date.now()}`),
+      name: String(d.n || 'Кейс игрока'),
+      subtitle: String(d.s || ''),
+      author: String(d.a || '@friend'),
+      badge: String(d.b || 'CUSTOM'),
+      priceTon: Number(d.p) || 5,
+      accent: d.ac || '#38BDF8',
+      gradient: d.g || CASE_THEMES[0].gradient,
+      pattern: d.pt || 'grid',
+      emblem: d.em || 'top-gift',
+      coverGiftId: d.cg || null,
+      createdAt: Number(d.c) || Date.now(),
+      items: d.it.map(([giftId, weight]) => ({ giftId, weight })),
+      isCustom: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadCommunityCases() {
+  try {
+    const apiRes = await fetch('./api/community-cases');
+    if (apiRes.ok) {
+      const ct = apiRes.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const payload = await apiRes.json();
+        if (payload?.ok && Array.isArray(payload.cases)) {
+          return { cases: payload.cases, serverSync: true };
+        }
+      }
+    }
+  } catch {
+    // static hosting fallback
+  }
+  try {
+    const res = await fetch(`./data/community-cases.json?t=${Date.now()}`);
+    if (res.ok) {
+      const list = await res.json();
+      return { cases: Array.isArray(list) ? list : [], serverSync: false };
+    }
+  } catch {
+    // ignore
+  }
+  return { cases: [], serverSync: false };
+}
+
+export async function publishCommunityCaseToServer(raw) {
+  try {
+    const res = await fetch('./api/community-cases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(raw),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.ok) return { ok: true, serverSync: true };
+    }
+  } catch {
+    // static GitHub Pages host has no writable backend
+  }
+  return { ok: false, serverSync: false };
+}
+
+export async function deleteCommunityCaseFromServer(id) {
+  try {
+    await fetch(`./api/community-cases?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch {
+    // ignore on static host
+  }
+}
+
 export function getItemChance(caseData, weight) {
   const total = caseData.items.reduce((acc, i) => acc + i.weight, 0);
   return ((weight / total) * 100).toFixed(2);
