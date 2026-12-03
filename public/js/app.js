@@ -9,9 +9,9 @@ import {
   getItemChance,
   getModelsForGift,
   getTotalModelsCount,
-} from './data.js?v=22';
-import { sound } from './sound.js?v=22';
-import { icon } from './icons.js?v=22';
+} from './data.js?v=23';
+import { sound } from './sound.js?v=23';
+import { icon } from './icons.js?v=23';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [

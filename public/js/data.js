@@ -52,8 +52,8 @@ let starterCases = [];
 
 export async function loadGiftsDatabase() {
   const [res, mRes] = await Promise.all([
-    fetch('./data/gifts-db.json?v=18'),
-    fetch('./data/models-catalog.json?v=18'),
+    fetch('./data/gifts-db.json?v=23'),
+    fetch('./data/models-catalog.json?v=23'),
   ]);
   if (!res.ok) throw new Error('Не удалось загрузить базу подарков');
   giftsList = await res.json();
@@ -288,6 +288,38 @@ export async function loadGiftsDatabase() {
         pick('Resistance Dog', 1.1),
         pick('Heart Locket', 0.4),
         pick('Algorithm Cup', 0.2),
+        pick('Plush Pepe', 0.08),
+        pick('Plush Pepe · Cozy Galaxy', 0.02),
+      ],
+    },
+    {
+      id: 'royal-case',
+      name: 'Королевский',
+      subtitle: 'Элитные короны, кубки, Resistance Dog · The King и Plush Pepe Cozy Galaxy',
+      badge: 'ROYAL',
+      priceTon: 420,
+      cooldownSec: 0,
+      accent: '#FBBF24',
+      gradient: 'linear-gradient(135deg, #422006 0%, #0F172A 60%, #3B0764 100%)',
+      coverImage: './cases/royal-case.jpg?v=23',
+      coverGiftId: '5936013938331222567',
+      items: [
+        pick('Heroic Helmet · King Leonidas', 18),
+        pick('Scared Cat', 18),
+        pick('Precious Peach', 14),
+        pick('Nail Bracelet · Diamond', 12),
+        pick('Loot Bag · Ardente', 10),
+        pick('Westside Sign · Champion', 8),
+        pick("Durov's Cap", 6),
+        pick('Gem Signet · Molten Core', 4.5),
+        pick('Resistance Dog', 3.2),
+        pick('Ion Gem · Elements', 2.2),
+        pick('Hoarse Horse · Golden Dream', 1.5),
+        pick("Durov's Cap · Asterix", 0.9),
+        pick('Intelligence Cup · Gold', 0.6),
+        pick('Algorithm Cup · Gold', 0.4),
+        pick('Heart Locket · Queen Bee', 0.35),
+        pick('Resistance Dog · The King', 0.25),
         pick('Plush Pepe', 0.08),
         pick('Plush Pepe · Cozy Galaxy', 0.02),
       ],
