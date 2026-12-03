@@ -9,9 +9,9 @@ import {
   getItemChance,
   getModelsForGift,
   getTotalModelsCount,
-} from './data.js?v=18';
-import { sound } from './sound.js?v=18';
-import { icon } from './icons.js?v=18';
+} from './data.js?v=20';
+import { sound } from './sound.js?v=20';
+import { icon } from './icons.js?v=20';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -34,7 +34,7 @@ const STARS_PER_TON = 70;
 
 const state = {
   tab: 'cases',
-  currency: 'ton', // 'ton' | 'stars'
+  currency: 'ton', // 'ton' | 'stars' | 'gram'
   balance: 100,
   inventory: [],
   freeCooldownUntil: 0,
@@ -99,16 +99,19 @@ function fmtPrice(tonAmount, { fixed2 = false, signed = false } = {}) {
     const starsVal = Math.round(num * STARS_PER_TON);
     return `${prefix}${starsVal.toLocaleString('ru-RU')} ★`;
   }
+  const unit = state.currency === 'gram' ? 'GRAM' : 'TON';
   const formatted = fixed2 ? num.toFixed(2) : String(Number(num.toFixed(2)));
-  return `${prefix}${formatted} TON`;
+  return `${prefix}${formatted} ${unit}`;
 }
 
 function fmtBalance(tonAmount) {
-  return fmtPrice(tonAmount, { fixed2: state.currency === 'ton' });
+  return fmtPrice(tonAmount, { fixed2: state.currency !== 'stars' });
 }
 
 function currencyUnitLabel() {
-  return state.currency === 'stars' ? 'Звёзды ★' : 'TON';
+  if (state.currency === 'stars') return 'Звёзды ★';
+  if (state.currency === 'gram') return 'GRAM';
+  return 'TON';
 }
 
 function loadSaved() {
@@ -116,7 +119,9 @@ function loadSaved() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw);
-    if (parsed.currency === 'ton' || parsed.currency === 'stars') state.currency = parsed.currency;
+    if (parsed.currency === 'ton' || parsed.currency === 'stars' || parsed.currency === 'gram') {
+      state.currency = parsed.currency;
+    }
     if (typeof parsed.balance === 'number') state.balance = parsed.balance;
     if (Array.isArray(parsed.inventory)) state.inventory = parsed.inventory;
     if (typeof parsed.freeCooldownUntil === 'number') state.freeCooldownUntil = parsed.freeCooldownUntil;
@@ -1069,7 +1074,7 @@ function renderWinBanner() {
         <div class="win-actions">
           ${
             unsold.length > 0
-              ? `<button class="btn-secondary" data-action="sell-won-all">${icon('coins', 16, '#4ade80')}Продать все за ${fmtPrice(unsoldVal, { fixed2: state.currency === 'ton', signed: true })}</button>`
+              ? `<button class="btn-secondary" data-action="sell-won-all">${icon('coins', 16, '#4ade80')}Продать все за ${fmtPrice(unsoldVal, { fixed2: state.currency !== 'stars', signed: true })}</button>`
               : `<span style="font-size:13px;color:#4ade80;font-weight:700">Все дропы проданы!</span>`
           }
         </div>
@@ -1128,7 +1133,7 @@ function renderDepositModal() {
 
         <div style="padding:12px 14px;border-radius:14px;background:rgba(0,152,234,0.1);border:1px solid rgba(56,189,248,0.25);display:flex;justify-content:space-between;align-items:center">
           <span style="font-size:13px;color:#cbd5e1">Текущий баланс:</span>
-          <strong id="deposit-balance-val" style="font-size:16px;color:${state.currency === 'stars' ? '#fbbf24' : '#38bdf8'}">${fmtBalance(state.balance)}</strong>
+          <strong id="deposit-balance-val" style="font-size:16px;color:${state.currency === 'stars' ? '#fbbf24' : state.currency === 'gram' ? '#34d399' : '#38bdf8'}">${fmtBalance(state.balance)}</strong>
         </div>
 
         <div class="faucet-grid">
@@ -1258,16 +1263,17 @@ function renderApp() {
           </nav>
 
           <div class="header-actions">
-            <div class="currency-toggle" title="Переключить валюту отображения (TON / Звёзды Telegram)">
+            <div class="currency-toggle" title="Переключить валюту отображения (TON / Звёзды ★ / GRAM)">
               <button class="currency-btn ${state.currency === 'ton' ? 'active-ton' : ''}" data-action="set-currency" data-currency="ton">TON</button>
               <button class="currency-btn ${state.currency === 'stars' ? 'active-stars' : ''}" data-action="set-currency" data-currency="stars">★</button>
+              <button class="currency-btn ${state.currency === 'gram' ? 'active-gram' : ''}" data-action="set-currency" data-currency="gram">GRAM</button>
             </div>
             <button class="icon-btn" data-action="toggle-sound" title="${state.soundOn ? 'Выключить звук' : 'Включить звук'}">
               ${icon(state.soundOn ? 'volume2' : 'volumeX', 17)}
             </button>
             <div class="balance-widget">
               <div class="balance-value">
-                <span class="ton-gem ${state.currency === 'stars' ? 'is-stars' : ''}">${state.currency === 'stars' ? '★' : 'T'}</span>
+                <span class="ton-gem ${state.currency === 'stars' ? 'is-stars' : state.currency === 'gram' ? 'is-gram' : ''}">${state.currency === 'stars' ? '★' : state.currency === 'gram' ? 'G' : 'T'}</span>
                 <span id="header-balance">${fmtBalance(state.balance)}</span>
               </div>
               <button class="free-dep-btn" data-action="open-deposit">
@@ -1994,7 +2000,7 @@ document.addEventListener('click', (e) => {
     saveState();
     sound.coin();
     syncOpenCaseAfterSell();
-    showToast(`Продано ${unsold.length} подарков за ${fmtPrice(sum, { fixed2: state.currency === 'ton', signed: true })}`);
+    showToast(`Продано ${unsold.length} подарков за ${fmtPrice(sum, { fixed2: state.currency !== 'stars', signed: true })}`);
   } else if (action === 'sell-item') {
     const uid = actEl.dataset.uid;
     const item = state.inventory.find((x) => x.uid === uid);
@@ -2013,7 +2019,7 @@ document.addEventListener('click', (e) => {
     saveState();
     sound.coin();
     renderApp();
-    showToast(`Весь инвентарь продан за ${fmtPrice(sum, { fixed2: state.currency === 'ton', signed: true })}`);
+    showToast(`Весь инвентарь продан за ${fmtPrice(sum, { fixed2: state.currency !== 'stars', signed: true })}`);
   } else if (action === 'open-deposit') {
     state.promoStatus = null;
     state.showDeposit = true;
@@ -2041,7 +2047,8 @@ document.addEventListener('click', (e) => {
     showToast(`${fmtPrice(amount, { signed: true })} (${label}) — бесплатный депозит!`);
   } else if (action === 'set-currency') {
     if (state.spinning || state.upgradeSpinning) return;
-    const next = actEl.dataset.currency === 'stars' ? 'stars' : 'ton';
+    const rawCur = actEl.dataset.currency;
+    const next = rawCur === 'stars' ? 'stars' : rawCur === 'gram' ? 'gram' : 'ton';
     if (state.currency !== next) {
       sound.tap();
       state.currency = next;

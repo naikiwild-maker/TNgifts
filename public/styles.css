@@ -397,6 +397,12 @@ select {
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.55);
 }
 
+.ton-gem.is-gram {
+  background: linear-gradient(135deg, #10b981, #34d399);
+  color: #052e16;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.52);
+}
+
 .currency-toggle {
   display: inline-flex;
   align-items: center;
@@ -432,6 +438,12 @@ select {
   background: rgba(245, 158, 11, 0.22);
   color: #fbbf24;
   border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.currency-btn.active-gram {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.45);
 }
 
 .free-dep-btn {
@@ -2475,7 +2487,8 @@ select {
   .brand {
     gap: 6px;
     min-width: 0;
-    flex-shrink: 1;
+    flex-shrink: 0;
+    overflow: hidden;
   }
 
   .brand-icon {
@@ -2505,8 +2518,8 @@ select {
   }
 
   .currency-btn {
-    padding: 4px 6px;
-    font-size: 10px;
+    padding: 4px 5px;
+    font-size: 9.5px;
   }
 
   .icon-btn {
@@ -2906,6 +2919,12 @@ select {
 
   .faucet-card {
     padding: 12px;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand-text {
+    display: none;
   }
 }
 

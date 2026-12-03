@@ -102,7 +102,7 @@ export async function loadGiftsDatabase() {
     {
       id: 'kakulka',
       name: 'Какулька',
-      subtitle: 'Онли легендарные какашки разных моделей: от 6.39 TON до Kinky Stinky',
+      subtitle: 'Онли какашки разных моделей: от классических до редчайшей Kinky Stinky',
       badge: 'POOP',
       priceTon: 7.5,
       cooldownSec: 0,
