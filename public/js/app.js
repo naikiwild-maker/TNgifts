@@ -7,9 +7,11 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js?v=16';
-import { sound } from './sound.js?v=16';
-import { icon } from './icons.js?v=16';
+  getModelsForGift,
+  getTotalModelsCount,
+} from './data.js?v=17';
+import { sound } from './sound.js?v=17';
+import { icon } from './icons.js?v=17';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -52,7 +54,9 @@ const state = {
   // Database filters
   dbQuery: '',
   dbRarity: 'all',
+  dbKind: 'all', // 'all' | 'base' | 'models'
   dbSort: 'price-desc',
+  activeModelsGift: null,
   // Upgrade state
   upgradeSourceUid: null,
   upgradeTargetId: null,
@@ -201,14 +205,13 @@ function renderCasesTab() {
       <div class="hero-left">
         <div class="hero-pill">
           ${icon('sparkles', 13, '#38bdf8')}
-          152 реальных Telegram-подарка · 100% бесплатный режим
+          ${getGifts().length} подарков и моделей (${getTotalModelsCount().toLocaleString('ru-RU')} вариантов) · 100% Free
         </div>
         <h1 class="hero-title">
           Крути кейсы <span>TNgifts</span> и выбивай редкие Telegram-подарки
         </h1>
         <p class="hero-desc">
-          Никаких реальных денег — пополняй виртуальный TON-баланс бесплатно, открывай
-          стартовые кейсы от 0 TON, улучшай дропы в Апгрейде и изучай всю базу подарков.
+          Реальные рыночные цены TON, сотни коллекционных моделей, новый кейс «Какулька» и быстрый Апгрейд без реальных денег.
         </p>
         <div class="hero-cta-row">
           <button class="btn-primary" data-action="open-case" data-case-id="free-welcome">
@@ -222,11 +225,11 @@ function renderCasesTab() {
         </div>
         <div class="hero-stats-row">
           <div class="hero-stat">
-            <strong>152</strong>
-            <span>Реальных подарка</span>
+            <strong>${getGifts().length} / ${getTotalModelsCount().toLocaleString('ru-RU')}</strong>
+            <span>Подарков и моделей</span>
           </div>
           <div class="hero-stat">
-            <strong>7 кейсов</strong>
+            <strong>${cases.length} кейсов</strong>
             <span>Открытие до x5</span>
           </div>
           <div class="hero-stat">
@@ -319,23 +322,37 @@ function renderCasesTab() {
   `;
 }
 
-function renderDatabaseTab() {
-  const gifts = getGifts();
+function filterAndSortDbGifts(gifts) {
   const q = state.dbQuery.trim().toLowerCase();
-  let filtered = gifts.filter((g) => {
+  const filtered = gifts.filter((g) => {
+    if (state.dbKind === 'base' && g.isModel) return false;
+    if (state.dbKind === 'models' && !g.isModel) return false;
     if (state.dbRarity !== 'all' && g.rarity !== state.dbRarity) return false;
-    if (q && !g.name.toLowerCase().includes(q) && !g.drop.toLowerCase().includes(q) && !g.id.includes(q)) {
+    if (
+      q &&
+      !g.name.toLowerCase().includes(q) &&
+      !(g.baseName || '').toLowerCase().includes(q) &&
+      !g.drop.toLowerCase().includes(q) &&
+      !g.id.includes(q)
+    ) {
       return false;
     }
     return true;
   });
 
-  filtered = [...filtered].sort((a, b) => {
+  return filtered.sort((a, b) => {
     if (state.dbSort === 'price-desc') return b.tonPrice - a.tonPrice;
     if (state.dbSort === 'price-asc') return a.tonPrice - b.tonPrice;
-    if (state.dbSort === 'supply-asc') return (a.supply ?? 99999999) - (b.supply ?? 99999999);
+    if (state.dbSort === 'models-desc') return (b.modelCount || 0) - (a.modelCount || 0) || b.tonPrice - a.tonPrice;
     return a.name.localeCompare(b.name);
   });
+}
+
+function renderDatabaseTab() {
+  const gifts = getGifts();
+  const baseCnt = gifts.filter((g) => !g.isModel).length;
+  const modelsCnt = gifts.filter((g) => g.isModel).length;
+  const filtered = filterAndSortDbGifts(gifts);
 
   return `
     <div>
@@ -343,10 +360,10 @@ function renderDatabaseTab() {
         <div>
           <h2 class="section-title" style="display:flex;align-items:center;gap:10px">
             ${icon('database', 22, '#38bdf8')}
-            База Telegram-подарков (${gifts.length})
+            База подарков и моделей (${gifts.length})
           </h2>
           <p class="section-sub">
-            Реальный каталог подарков Telegram: названия, оригинальные PNG-фото, стоимость в Stars, тираж и сезон дропа
+            Реальные цены с маркета, ${baseCnt} базовых подарков и ${modelsCnt} игровых моделей · Нажми на коллекцию, чтобы открыть все ${getTotalModelsCount().toLocaleString('ru-RU')} моделей Telegram
           </p>
         </div>
       </div>
@@ -354,7 +371,7 @@ function renderDatabaseTab() {
       <div class="filters-bar">
         <div class="search-input-wrap">
           ${icon('search', 16, '#64748b')}
-          <input id="db-search-input" type="text" placeholder="Поиск по названию (Plush Pepe, Durov, Peach...) или ID..." value="${esc(state.dbQuery)}" />
+          <input id="db-search-input" type="text" placeholder="Поиск по названию, модели (Deadpoo, Pepe, Durov...)..." value="${esc(state.dbQuery)}" />
         </div>
         <select id="db-rarity-select" class="filter-select">
           <option value="all" ${state.dbRarity === 'all' ? 'selected' : ''}>Все редкости (${gifts.length})</option>
@@ -368,14 +385,26 @@ function renderDatabaseTab() {
         <select id="db-sort-select" class="filter-select">
           <option value="price-desc" ${state.dbSort === 'price-desc' ? 'selected' : ''}>Сначала дорогие (${currencyUnitLabel()})</option>
           <option value="price-asc" ${state.dbSort === 'price-asc' ? 'selected' : ''}>Сначала дешёвые (${currencyUnitLabel()})</option>
-          <option value="supply-asc" ${state.dbSort === 'supply-asc' ? 'selected' : ''}>Самый редкий тираж</option>
+          <option value="models-desc" ${state.dbSort === 'models-desc' ? 'selected' : ''}>По числу моделей</option>
           <option value="name" ${state.dbSort === 'name' ? 'selected' : ''}>По алфавиту</option>
         </select>
       </div>
 
       <div class="rarity-chips-row">
         ${[
-          ['all', 'Все'],
+          ['all', `Всё (${gifts.length})`],
+          ['base', `Базовые (${baseCnt})`],
+          ['models', `Модели (${modelsCnt})`],
+        ]
+          .map(
+            ([k, lbl]) => `
+          <button class="rarity-filter-chip ${state.dbKind === k ? 'active' : ''}" data-action="set-db-kind" data-kind="${k}">
+            ${lbl}
+          </button>
+        `
+          )
+          .join('')}
+        ${[
           ['mythic', 'Мифические'],
           ['legendary', 'Легендарные'],
           ['epic', 'Эпические'],
@@ -384,8 +413,8 @@ function renderDatabaseTab() {
           ['common', 'Обычные'],
         ]
           .map(([key, label]) => {
-            const cnt = key === 'all' ? gifts.length : gifts.filter((g) => g.rarity === key).length;
-            const dotColor = key === 'all' ? '#38bdf8' : RARITY_CONFIG[key].color;
+            const cnt = gifts.filter((g) => g.rarity === key).length;
+            const dotColor = RARITY_CONFIG[key].color;
             return `
               <button class="rarity-filter-chip ${state.dbRarity === key ? 'active' : ''}" data-action="set-db-rarity" data-rarity="${key}">
                 <span style="width:7px;height:7px;border-radius:50%;background:${dotColor}"></span>
@@ -410,16 +439,21 @@ function renderDatabaseCards(list) {
   return list
     .map((gift) => {
       const rCfg = RARITY_CONFIG[gift.rarity];
+      const baseKey = gift.isModel ? gift.baseName : gift.name;
+      const hasCatalogModels = Boolean(getModelsForGift(baseKey));
+      const clickableAttr = hasCatalogModels ? `data-action="open-gift-models" data-base-name="${esc(baseKey)}" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg};padding:14px 12px;cursor:pointer"` : `style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg};padding:14px 12px"`;
+      const metaLabel = gift.isModel
+        ? `Модель · ${gift.modelRarity}%`
+        : gift.modelCount > 0
+          ? `${gift.modelCount} моделей →`
+          : `Ориг. ${gift.stars} ★`;
       return `
-        <div class="gift-tile" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg};padding:14px 12px">
-          <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
+        <div class="gift-tile" ${clickableAttr}>
+          <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${gift.isModel ? 'Модель' : rCfg.label}</span>
           ${giftImgTag(gift, '', 'width:76px;height:76px')}
           <div class="gift-tile-name" style="font-size:13px">${esc(gift.name)}</div>
           <div class="gift-tile-price" style="font-size:13px">${fmtPrice(gift.tonPrice)}</div>
-          <div class="gift-tile-meta">
-            <span style="color:#fbbf24">Ориг. ${gift.stars} ★</span> · ${gift.supply ? `${gift.supply.toLocaleString()} шт.` : 'Безлимит'}
-          </div>
-          <div class="gift-tile-meta" style="font-size:9px;opacity:0.7">${esc(gift.drop)} · #${esc(gift.id.slice(-6))}</div>
+          <div class="gift-tile-meta">${metaLabel}</div>
         </div>
       `;
     })
@@ -948,11 +982,11 @@ function renderCaseModal() {
                 const rCfg = RARITY_CONFIG[gift.rarity];
                 return `
                   <div class="gift-tile" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg}">
-                    <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${getItemChance(caseData, weight)}%</span>
+                    <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
                     ${giftImgTag(gift)}
                     <div class="gift-tile-name">${esc(gift.name)}</div>
                     <div class="gift-tile-price">${fmtPrice(gift.tonPrice)}</div>
-                    <div class="gift-tile-meta">${gift.supply ? `Тираж ${gift.supply.toLocaleString()}` : 'Обычный'}</div>
+                    <div class="gift-tile-meta" style="color:#4ade80;font-weight:700">Шанс ${getItemChance(caseData, weight)}%</div>
                   </div>
                 `;
               })
@@ -997,7 +1031,7 @@ function renderWinBanner() {
             </div>
             <div style="font-size:21px;font-weight:800;margin-top:2px">${esc(g.name)}</div>
             <div style="font-size:13px;color:#cbd5e1;margin-top:3px">
-              Цена: <strong style="color:#38bdf8">${fmtPrice(g.tonPrice)}</strong> · <span style="color:#fbbf24">Ориг. ${g.stars} ★</span>${g.supply ? ` · Тираж ${g.supply.toLocaleString()}` : ''}
+              Цена: <strong style="color:#38bdf8">${fmtPrice(g.tonPrice)}</strong>${g.isModel ? ` · Модель (${g.modelRarity}% редкость)` : ` · Ориг. ${g.stars} ★`}
             </div>
           </div>
         </div>
@@ -1133,6 +1167,50 @@ function renderDepositModal() {
   `;
 }
 
+function renderModelsModal() {
+  if (!state.activeModelsGift) return '';
+  const entry = getModelsForGift(state.activeModelsGift);
+  const baseGift = getGiftByName(state.activeModelsGift);
+  if (!entry || !entry.models?.length) return '';
+
+  return `
+    <div class="modal-backdrop" data-action="close-models-backdrop">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <div style="display:flex;align-items:center;gap:14px">
+            ${baseGift ? giftImgTag(baseGift, '', 'width:52px;height:52px') : ''}
+            <div>
+              <h2 style="font-size:20px;font-weight:800">${esc(state.activeModelsGift)} — модели (${entry.models.length})</h2>
+              <p style="font-size:12px;color:#94a3b8;margin-top:2px">
+                Все официальные модели Telegram · Базовая цена: ${baseGift ? fmtPrice(baseGift.tonPrice) : '—'}
+              </p>
+            </div>
+          </div>
+          <button class="close-btn" data-action="close-models" aria-label="Закрыть">${icon('x', 18)}</button>
+        </div>
+
+        <div class="contents-grid" style="grid-template-columns:repeat(auto-fill,minmax(145px,1fr))">
+          ${entry.models
+            .map((m) => {
+              const rCfg = RARITY_CONFIG[m.tier || 'common'];
+              const imgUrl = `https://cdn.changes.tg/gifts/models/${encodeURIComponent(entry.apiName)}/png/${encodeURIComponent(m.name)}.png`;
+              return `
+                <div class="gift-tile" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg};padding:12px 10px">
+                  <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${m.rarityPct}%</span>
+                  <img src="${esc(imgUrl)}" alt="${esc(m.name)}" style="width:68px;height:68px" loading="lazy" onerror="if(!this.dataset.fb&&'${esc(baseGift?.image || '')}'){this.dataset.fb='1';this.src='${esc(baseGift?.image || '')}';}" />
+                  <div class="gift-tile-name">${esc(m.name)}</div>
+                  <div class="gift-tile-price">${fmtPrice(m.tonPrice)}</div>
+                  <div class="gift-tile-meta">Шанс модели ${m.rarityPct}%</div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderApp() {
   const prevWinY = window.scrollY;
   const prevModal = document.querySelector('.modal-panel');
@@ -1203,7 +1281,7 @@ function renderApp() {
       <main class="main-content">${tabHtml}</main>
 
       <footer class="footer-bar">
-        TNgifts · Виртуальный симулятор кейсов Telegram Gifts (без реальных денег) · База: ${giftsCount} подарков
+        TNgifts · Виртуальный симулятор кейсов Telegram Gifts (без реальных денег) · База: ${giftsCount} подарков и ${getTotalModelsCount().toLocaleString('ru-RU')} моделей
       </footer>
 
       <nav class="mobile-bottom-nav" aria-label="Мобильная навигация">
@@ -1229,6 +1307,7 @@ function renderApp() {
       <div id="modal-root">
         ${state.activeCaseId ? renderCaseModal() : ''}
         ${renderDepositModal()}
+        ${renderModelsModal()}
       </div>
       <div id="toast-root"></div>
     </div>
@@ -1260,19 +1339,7 @@ function bindDynamicInputs() {
       state.dbQuery = e.target.value;
       const container = document.getElementById('db-grid-container');
       if (container) {
-        const q = state.dbQuery.trim().toLowerCase();
-        let filtered = getGifts().filter((g) => {
-          if (state.dbRarity !== 'all' && g.rarity !== state.dbRarity) return false;
-          if (q && !g.name.toLowerCase().includes(q) && !g.drop.toLowerCase().includes(q) && !g.id.includes(q)) return false;
-          return true;
-        });
-        filtered.sort((a, b) => {
-          if (state.dbSort === 'price-desc') return b.tonPrice - a.tonPrice;
-          if (state.dbSort === 'price-asc') return a.tonPrice - b.tonPrice;
-          if (state.dbSort === 'supply-asc') return (a.supply ?? 99999999) - (b.supply ?? 99999999);
-          return a.name.localeCompare(b.name);
-        });
-        container.innerHTML = renderDatabaseCards(filtered);
+        container.innerHTML = renderDatabaseCards(filterAndSortDbGifts(getGifts()));
       }
     });
   }
@@ -1978,6 +2045,21 @@ document.addEventListener('click', (e) => {
     sound.tap();
     state.dbRarity = actEl.dataset.rarity || 'all';
     renderApp();
+  } else if (action === 'set-db-kind') {
+    sound.tap();
+    state.dbKind = actEl.dataset.kind || 'all';
+    renderApp();
+  } else if (action === 'open-gift-models') {
+    const baseName = actEl.dataset.baseName;
+    if (baseName && getModelsForGift(baseName)) {
+      sound.tap();
+      state.activeModelsGift = baseName;
+      renderApp();
+    }
+  } else if (action === 'close-models' || (action === 'close-models-backdrop' && e.target === actEl)) {
+    sound.tap();
+    state.activeModelsGift = null;
+    renderApp();
   } else if (action === 'toggle-sound') {
     state.soundOn = !state.soundOn;
     sound.enabled = state.soundOn;
@@ -2026,7 +2108,10 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (state.showDeposit) {
+  if (state.activeModelsGift) {
+    state.activeModelsGift = null;
+    renderApp();
+  } else if (state.showDeposit) {
     state.showDeposit = false;
     renderApp();
   } else if (state.activeCaseId && !state.spinning) {
@@ -2038,6 +2123,13 @@ document.addEventListener('keydown', (e) => {
 async function init() {
   loadSaved();
   await loadGiftsDatabase();
+  if (state.inventory.length) {
+    state.inventory = state.inventory.map((entry) => {
+      const fresh = (entry.gift?.id && getGiftById(entry.gift.id)) || (entry.gift?.name && getGiftByName(entry.gift.name));
+      return fresh ? { ...entry, gift: fresh } : entry;
+    });
+    saveState();
+  }
   const pool = getGifts().filter((g) => g.tonPrice >= 3 && g.tonPrice <= 700);
   state.liveDrops = Array.from({ length: 10 }, (_, idx) => ({
     id: `live-init-${idx}`,
