@@ -7,9 +7,9 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js?v=12';
-import { sound } from './sound.js?v=12';
-import { icon } from './icons.js?v=12';
+} from './data.js?v=13';
+import { sound } from './sound.js?v=13';
+import { icon } from './icons.js?v=13';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -1625,12 +1625,14 @@ function runUpgradeSpin() {
     : winChance + 1.8 + Math.random() * Math.max(2, 98 - winChance - 2);
 
   const targetAngle = (targetPct / 100) * 360;
+  const winAngle = (winChance / 100) * 360;
   const startAngle = state.upgradeRotation % 360;
   const totalDelta = 360 * 6 + ((targetAngle - startAngle + 360) % 360);
   const duration = 3200;
   const startTime = performance.now();
   let lastTickStep = -1;
-  sound.spinStart();
+  let tensionPlayed = false;
+  sound.upgradeStart();
 
   const animate = (now) => {
     const t = Math.min(1, (now - startTime) / duration);
@@ -1643,10 +1645,17 @@ function runUpgradeSpin() {
       needle.setAttribute('transform', `rotate(${currentDeg} 110 110)`);
     }
 
-    const tickStep = Math.floor(currentDeg / 30);
+    if (!tensionPlayed && t >= 0.64) {
+      tensionPlayed = true;
+      sound.upgradeTension();
+    }
+
+    const tickStep = Math.floor(currentDeg / 18);
     if (tickStep !== lastTickStep) {
       lastTickStep = tickStep;
-      sound.tick(1.0 - t * 0.6);
+      const degMod = ((currentDeg % 360) + 360) % 360;
+      const inWinZone = degMod <= winAngle;
+      sound.upgradeTick(Math.max(0.15, Math.pow(1 - t, 1.4)), inWinZone);
     }
 
     if (t < 1) {
@@ -1663,14 +1672,14 @@ function runUpgradeSpin() {
           source: 'Апгрейд',
           obtainedAt: Date.now(),
         });
-        sound.win(targetGift.rarity);
+        sound.upgradeWin(targetGift.rarity);
         addLiveDrop('@you (Upgrade)', targetGift);
         state.upgradeResult = {
           ok: true,
           text: `Успешный апгрейд! Получен ${targetGift.name} (${fmtPrice(targetGift.tonPrice)})`,
         };
       } else {
-        sound.fail();
+        sound.upgradeFail();
         state.upgradeResult = {
           ok: false,
           text: `Не повезло (${roll.toFixed(1)}% при шансе ${winChance}%). Попробуй ещё!`,
