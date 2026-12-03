@@ -20,9 +20,9 @@ import {
   loadCommunityCases,
   publishCommunityCaseToServer,
   deleteCommunityCaseFromServer,
-} from './data.js?v=26';
-import { sound } from './sound.js?v=26';
-import { icon } from './icons.js?v=26';
+} from './data.js?v=27';
+import { sound } from './sound.js?v=27';
+import { icon } from './icons.js?v=27';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
@@ -342,11 +342,6 @@ function renderCaseCard(c, { isPreview = false } = {}) {
           <div style="display:flex;align-items:center;gap:6px">
             <span class="case-count">${(c.items || []).length} подарков</span>
             ${
-              c.isCustom && !isPreview
-                ? `<button class="case-mini-action" data-action="share-case" data-case-id="${esc(c.id)}" title="Скопировать ссылку для друзей">${icon('share2', 13)}</button>`
-                : ''
-            }
-            ${
               isMine && !isPreview
                 ? `<button class="case-mini-action is-danger" data-action="delete-custom-case" data-case-id="${esc(c.id)}" title="Удалить мой кейс">${icon('trash2', 13)}</button>`
                 : ''
@@ -460,35 +455,40 @@ function renderCasesTab() {
     <div class="cases-grid">
       ${cases.map((c) => renderCaseCard(c)).join('')}
     </div>
+  `;
+}
 
-    <div id="community-cases-section" class="section-head" style="margin-top:34px">
+function renderCommunityCasesTab() {
+  const customCases = state.customCases || [];
+  return `
+    <div class="section-head">
       <div>
         <h2 class="section-title" style="display:flex;align-items:center;gap:9px">
           ${icon('sparkles', 20, '#fbbf24')}
-          Кейсы игроков (${state.customCases.length})
+          Авторские кейсы (${customCases.length})
         </h2>
         <p class="section-sub">
           ${
             state.serverCommunitySync
               ? 'Общая витрина: все созданные кейсы сразу видны другим игрокам'
-              : 'Создавай свои кейсы и отправляй ссылку друзьям — они откроются в любом браузере'
+              : 'Твои авторские кейсы (на статическом хостинге без облачной БД сохраняются в этом браузере)'
           }
         </p>
       </div>
       <button class="btn-primary" data-action="open-case-builder">
         ${icon('plus', 16, '#fff')}
-        Новый кейс
+        Создать кейс
       </button>
     </div>
 
     ${
-      state.customCases.length
-        ? `<div class="cases-grid">${state.customCases.map((c) => renderCaseCard(c)).join('')}</div>`
+      customCases.length
+        ? `<div class="cases-grid">${customCases.map((c) => renderCaseCard(c)).join('')}</div>`
         : `
           <div class="community-empty-box">
             <div>
-              <strong>Пока нет пользовательских кейсов</strong>
-              <p>Собери свой кейс из любых подарков и моделей, выбери дизайн и поделись с другими игроками!</p>
+              <strong>Пока нет авторских кейсов</strong>
+              <p>Собери свой кейс из любых подарков и моделей, выбери дизайн — цена рассчитается автоматически!</p>
             </div>
             <button class="btn-primary" data-action="open-case-builder">${icon('palette', 16, '#fff')}Собрать первый кейс</button>
           </div>
@@ -1070,7 +1070,6 @@ function renderCaseModal() {
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <h2 style="font-size:22px;font-weight:800;font-family:'Unbounded','Manrope',sans-serif">${esc(caseData.name)}</h2>
               <span class="case-badge" style="border-color:${caseData.accent};color:${caseData.accent}">${esc(caseData.badge)}</span>
-              ${caseData.isCustom ? `<button class="btn-secondary" data-action="share-case" data-case-id="${esc(caseData.id)}" style="padding:5px 10px;font-size:11.5px">${icon('share2', 13, '#38bdf8')}Поделиться</button>` : ''}
             </div>
             <p style="font-size:13px;color:#94a3b8;margin-top:4px">${esc(caseData.subtitle)}</p>
           </div>
@@ -1612,6 +1611,7 @@ function renderApp() {
   const giftsCount = getGifts().length;
   let tabHtml = '';
   if (state.tab === 'cases') tabHtml = renderCasesTab();
+  else if (state.tab === 'community') tabHtml = renderCommunityCasesTab();
   else if (state.tab === 'upgrade') tabHtml = renderUpgradeTab();
   else if (state.tab === 'database') tabHtml = renderDatabaseTab();
   else if (state.tab === 'inventory') tabHtml = renderInventoryTab();
@@ -1636,6 +1636,10 @@ function renderApp() {
           <nav class="nav-tabs desktop-nav">
             <button class="nav-tab ${state.tab === 'cases' ? 'active' : ''}" data-tab="cases">
               ${icon('flame', 15)}Кейсы
+            </button>
+            <button class="nav-tab ${state.tab === 'community' ? 'active' : ''}" data-tab="community">
+              ${icon('sparkles', 15)}Авторские
+              ${state.customCases.length > 0 ? `<span class="tab-count">${state.customCases.length}</span>` : ''}
             </button>
             <button class="nav-tab ${state.tab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">
               ${icon('arrowUpRight', 15)}Апгрейд
@@ -1681,6 +1685,11 @@ function renderApp() {
         <button class="mob-tab ${state.tab === 'cases' ? 'active' : ''}" data-tab="cases">
           ${icon('flame', 19)}
           <span>Кейсы</span>
+        </button>
+        <button class="mob-tab ${state.tab === 'community' ? 'active' : ''}" data-tab="community">
+          ${icon('sparkles', 19)}
+          <span>Авторские</span>
+          ${state.customCases.length > 0 ? `<span class="mob-tab-badge">${state.customCases.length}</span>` : ''}
         </button>
         <button class="mob-tab ${state.tab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">
           ${icon('arrowUpRight', 19)}
@@ -2736,18 +2745,16 @@ async function publishBuilderCase() {
   saveLocalCustomCases(nextRaw, state.myCaseIds);
 
   const serverRes = await publishCommunityCaseToServer(rawDef);
-  const shareUrl = buildShareUrlForCase(rawDef);
-  navigator.clipboard?.writeText(shareUrl).catch(() => {});
 
   state.showCaseBuilder = false;
   state.caseBuilder = createDefaultBuilderDraft();
-  state.tab = 'cases';
+  state.tab = 'community';
   sound.win('rare');
   renderApp();
   showToast(
     serverRes.serverSync
-      ? `Кейс «${hydrated.name}» опубликован для всех игроков!`
-      : `Кейс «${hydrated.name}» создан! Ссылка для друзей скопирована.`
+      ? `Кейс «${hydrated.name}» опубликован во вкладке «Авторские»!`
+      : `Кейс «${hydrated.name}» добавлен во вкладку «Авторские»!`
   );
 }
 
