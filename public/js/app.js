@@ -9,9 +9,9 @@ import {
   getItemChance,
   getModelsForGift,
   getTotalModelsCount,
-} from './data.js?v=20';
-import { sound } from './sound.js?v=20';
-import { icon } from './icons.js?v=20';
+} from './data.js?v=21';
+import { sound } from './sound.js?v=21';
+import { icon } from './icons.js?v=21';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -62,6 +62,7 @@ const state = {
   upgradeTargetId: null,
   upgradeChancePreset: null,
   upgradeAddedTon: 0,
+  upgradeFast: false,
   upgradeSpinning: false,
   upgradeRotation: 0,
   upgradeResult: null,
@@ -127,6 +128,7 @@ function loadSaved() {
     if (typeof parsed.freeCooldownUntil === 'number') state.freeCooldownUntil = parsed.freeCooldownUntil;
     if (typeof parsed.openedCount === 'number') state.openedCount = parsed.openedCount;
     if (Array.isArray(parsed.usedPromos)) state.usedPromos = parsed.usedPromos;
+    if (typeof parsed.upgradeFast === 'boolean') state.upgradeFast = parsed.upgradeFast;
   } catch {
     // ignore
   }
@@ -143,6 +145,7 @@ function saveState() {
         freeCooldownUntil: state.freeCooldownUntil,
         openedCount: state.openedCount,
         usedPromos: state.usedPromos,
+        upgradeFast: state.upgradeFast,
       })
     );
   } catch {
@@ -789,13 +792,20 @@ function renderUpgradeTab() {
             </div>
           </div>
 
-          <button class="btn-upgrade-go" data-action="run-upgrade" ${state.upgradeSpinning || !sourceItem || !targetGift ? 'disabled' : ''}>
+          <div class="upgrade-cta-row">
+            <button class="btn-upgrade-go" data-action="run-upgrade" ${state.upgradeSpinning || !sourceItem || !targetGift ? 'disabled' : ''}>
+              ${
+                state.upgradeSpinning
+                  ? `${icon('rotateCw', 16, '#052e16')}<span>Крутим колесо...</span>`
+                  : `${icon('arrowUpRight', 17, '#052e16')}<span>${state.upgradeFast ? 'Быстрый апгрейд' : 'Апгрейднуть'}</span>`
+              }
+            </button>
             ${
               state.upgradeSpinning
-                ? `${icon('rotateCw', 16, '#052e16')}<span>Крутим колесо...</span>`
-                : `${icon('arrowUpRight', 17, '#052e16')}<span>Апгрейднуть</span>`
+                ? `<button id="upgrade-skip-btn" class="btn-upgrade-skip" data-action="skip-upgrade-spin">${icon('skipForward', 15)}<span>Пропустить</span></button>`
+                : `<button id="upgrade-fast-btn" class="btn-upgrade-fast ${state.upgradeFast ? 'active' : ''}" data-action="toggle-upgrade-fast" title="Ускоренная прокрутка колеса">${icon('zap', 15, state.upgradeFast ? '#fbbf24' : 'currentColor')}<span>Быстро</span></button>`
             }
-          </button>
+          </div>
         </div>
 
         ${
@@ -1747,6 +1757,7 @@ function startCaseSpin() {
 }
 
 let upgradeRaf = null;
+let pendingUpgradeFinish = null;
 function runUpgradeSpin() {
   if (state.upgradeSpinning) return;
   const { sourceItem, targetGift, addedTon, winChance } = getUpgradeSelection();
@@ -1768,19 +1779,60 @@ function runUpgradeSpin() {
     ? Math.max(1.2, Math.random() * Math.max(1.5, winChance - 1.2))
     : winChance + 1.8 + Math.random() * Math.max(2, 98 - winChance - 2);
 
+  const isFast = Boolean(state.upgradeFast);
   const targetAngle = (targetPct / 100) * 360;
   const winAngle = (winChance / 100) * 360;
   const startAngle = state.upgradeRotation % 360;
-  const totalDelta = 360 * 4 + ((targetAngle - startAngle + 360) % 360);
-  const duration = 5200;
+  const totalDelta = 360 * (isFast ? 1 : 4) + ((targetAngle - startAngle + 360) % 360);
+  const duration = isFast ? 850 : 5200;
   const startTime = performance.now();
   let lastTickStep = -1;
   let tensionPlayed = false;
+  let finished = false;
   sound.upgradeStart();
 
+  const finalizeSpin = () => {
+    if (finished) return;
+    finished = true;
+    if (upgradeRaf) {
+      cancelAnimationFrame(upgradeRaf);
+      upgradeRaf = null;
+    }
+    pendingUpgradeFinish = null;
+    state.upgradeSpinning = false;
+    state.upgradeAddedTon = 0;
+    state.upgradeRotation = targetAngle;
+    state.inventory = state.inventory.filter((x) => x.uid !== sourceItem.uid);
+    if (isWin) {
+      state.inventory.unshift({
+        uid: `upg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        gift: targetGift,
+        source: 'Апгрейд',
+        obtainedAt: Date.now(),
+      });
+      sound.upgradeWin(targetGift.rarity);
+      addLiveDrop('@you (Upgrade)', targetGift);
+      state.upgradeResult = {
+        ok: true,
+        text: `Успешный апгрейд! Получен ${targetGift.name} (${fmtPrice(targetGift.tonPrice)})`,
+      };
+    } else {
+      sound.upgradeFail();
+      state.upgradeResult = {
+        ok: false,
+        text: `Не повезло (${roll.toFixed(1)}% при шансе ${winChance}%). Попробуй ещё!`,
+      };
+    }
+    saveState();
+    renderApp();
+  };
+
+  pendingUpgradeFinish = finalizeSpin;
+
   const animate = (now) => {
+    if (finished) return;
     const t = Math.min(1, (now - startTime) / duration);
-    const eased = 1 - Math.pow(1 - t, 3.6);
+    const eased = 1 - Math.pow(1 - t, isFast ? 2.8 : 3.6);
     const currentDeg = startAngle + totalDelta * eased;
     state.upgradeRotation = currentDeg;
 
@@ -1789,7 +1841,7 @@ function runUpgradeSpin() {
       needle.setAttribute('transform', `rotate(${currentDeg} 120 120)`);
     }
 
-    if (!tensionPlayed && t >= 0.74) {
+    if (!isFast && !tensionPlayed && t >= 0.74) {
       tensionPlayed = true;
       sound.upgradeTension();
     }
@@ -1805,32 +1857,7 @@ function runUpgradeSpin() {
     if (t < 1) {
       upgradeRaf = requestAnimationFrame(animate);
     } else {
-      state.upgradeSpinning = false;
-      state.upgradeAddedTon = 0;
-      state.upgradeRotation = targetAngle;
-      state.inventory = state.inventory.filter((x) => x.uid !== sourceItem.uid);
-      if (isWin) {
-        state.inventory.unshift({
-          uid: `upg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          gift: targetGift,
-          source: 'Апгрейд',
-          obtainedAt: Date.now(),
-        });
-        sound.upgradeWin(targetGift.rarity);
-        addLiveDrop('@you (Upgrade)', targetGift);
-        state.upgradeResult = {
-          ok: true,
-          text: `Успешный апгрейд! Получен ${targetGift.name} (${fmtPrice(targetGift.tonPrice)})`,
-        };
-      } else {
-        sound.upgradeFail();
-        state.upgradeResult = {
-          ok: false,
-          text: `Не повезло (${roll.toFixed(1)}% при шансе ${winChance}%). Попробуй ещё!`,
-        };
-      }
-      saveState();
-      renderApp();
+      finalizeSpin();
     }
   };
 
@@ -2114,6 +2141,17 @@ document.addEventListener('click', (e) => {
         state.upgradeMobileTab = panel;
         renderApp();
       }
+    }
+  } else if (action === 'toggle-upgrade-fast') {
+    if (state.upgradeSpinning) return;
+    sound.tap();
+    state.upgradeFast = !state.upgradeFast;
+    saveState();
+    renderApp();
+  } else if (action === 'skip-upgrade-spin') {
+    if (state.upgradeSpinning && typeof pendingUpgradeFinish === 'function') {
+      sound.tap();
+      pendingUpgradeFinish();
     }
   } else if (action === 'run-upgrade') {
     runUpgradeSpin();
