@@ -7,9 +7,9 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js?v=10';
-import { sound } from './sound.js?v=10';
-import { icon } from './icons.js?v=10';
+} from './data.js?v=12';
+import { sound } from './sound.js?v=12';
+import { icon } from './icons.js?v=12';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -808,20 +808,22 @@ function renderCaseModal() {
               const resolvedCls = isResolved ? 'is-resolved' : '';
               const topCls = landedTop ? `is-top-landed ${getTopTierClass(resolvedWinner)}` : '';
               return `
-            <div class="roulette-stage ${count > 1 ? 'compact' : ''} ${resolvedCls} ${topCls}" id="roulette-stage-${idx}">
-              <div class="roulette-spotlight"></div>
-              <div class="roulette-sparks">${'<span></span>'.repeat(9)}</div>
-              <div class="roulette-shockwave"></div>
-              <div class="roulette-needle"></div>
+            <div class="roulette-row-wrap">
+              <div class="roulette-stage ${count > 1 ? 'compact' : ''} ${resolvedCls} ${topCls}" id="roulette-stage-${idx}">
+                <div class="roulette-spotlight"></div>
+                <div class="roulette-sparks">${'<span></span>'.repeat(9)}</div>
+                <div class="roulette-shockwave"></div>
+                <div class="roulette-needle"></div>
+                <div class="roulette-track" id="roulette-track-${idx}" style="transform:translateX(-${offsetsToRender[idx]}px)">
+                  ${reel
+                    .map((g, cardIdx) =>
+                      renderRouletteCard(g, isResolved ? (cardIdx === WIN_INDEX ? 'is-winner' : 'is-dimmed') : '')
+                    )
+                    .join('')}
+                </div>
+              </div>
               <div class="roulette-track-sell-slot" id="roulette-sell-slot-${idx}">
                 ${isResolved ? renderTrackSellPill(resolvedEntry) : ''}
-              </div>
-              <div class="roulette-track" id="roulette-track-${idx}" style="transform:translateX(-${offsetsToRender[idx]}px)">
-                ${reel
-                  .map((g, cardIdx) =>
-                    renderRouletteCard(g, isResolved ? (cardIdx === WIN_INDEX ? 'is-winner' : 'is-dimmed') : '')
-                  )
-                  .join('')}
               </div>
             </div>
           `;
@@ -1099,7 +1101,7 @@ function renderApp() {
             </div>
           </div>
 
-          <nav class="nav-tabs">
+          <nav class="nav-tabs desktop-nav">
             <button class="nav-tab ${state.tab === 'cases' ? 'active' : ''}" data-tab="cases">
               ${icon('flame', 15)}Кейсы
             </button>
@@ -1109,9 +1111,9 @@ function renderApp() {
             <button class="nav-tab ${state.tab === 'database' ? 'active' : ''}" data-tab="database">
               ${icon('database', 15)}База (${giftsCount})
             </button>
-            <button class="nav-tab ${state.tab === 'inventory' ? 'active' : ''}" data-tab="inventory" id="nav-inventory-btn">
+            <button class="nav-tab ${state.tab === 'inventory' ? 'active' : ''}" data-tab="inventory" data-inv-btn="1">
               ${icon('package', 15)}Инвентарь
-              ${state.inventory.length > 0 ? `<span class="tab-count" id="nav-inv-count">${state.inventory.length}</span>` : ''}
+              ${state.inventory.length > 0 ? `<span class="tab-count nav-inv-count">${state.inventory.length}</span>` : ''}
             </button>
           </nav>
 
@@ -1129,7 +1131,7 @@ function renderApp() {
                 <span id="header-balance">${fmtBalance(state.balance)}</span>
               </div>
               <button class="free-dep-btn" data-action="open-deposit">
-                ${icon('plus', 14, '#fff')}Бесплатный деп
+                ${icon('plus', 14, '#fff')}<span class="dep-text-desktop">Бесплатный деп</span><span class="dep-text-mobile">Деп</span>
               </button>
             </div>
           </div>
@@ -1141,6 +1143,26 @@ function renderApp() {
       <footer class="footer-bar">
         TNgifts · Виртуальный симулятор кейсов Telegram Gifts (без реальных денег) · База: ${giftsCount} подарков
       </footer>
+
+      <nav class="mobile-bottom-nav" aria-label="Мобильная навигация">
+        <button class="mob-tab ${state.tab === 'cases' ? 'active' : ''}" data-tab="cases">
+          ${icon('flame', 19)}
+          <span>Кейсы</span>
+        </button>
+        <button class="mob-tab ${state.tab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">
+          ${icon('arrowUpRight', 19)}
+          <span>Апгрейд</span>
+        </button>
+        <button class="mob-tab ${state.tab === 'database' ? 'active' : ''}" data-tab="database">
+          ${icon('database', 19)}
+          <span>База</span>
+        </button>
+        <button class="mob-tab ${state.tab === 'inventory' ? 'active' : ''}" data-tab="inventory" data-inv-btn="1">
+          ${icon('package', 19)}
+          <span>Инвентарь</span>
+          ${state.inventory.length > 0 ? `<span class="mob-tab-badge nav-inv-count">${state.inventory.length}</span>` : ''}
+        </button>
+      </nav>
 
       <div id="modal-root">
         ${state.activeCaseId ? renderCaseModal() : ''}
@@ -1573,15 +1595,7 @@ function startCaseSpin() {
         `;
       }
       updateHeaderBalance();
-      const invBtn = document.getElementById('nav-inventory-btn');
-      if (invBtn) {
-        const badge = document.getElementById('nav-inv-count');
-        if (badge) {
-          badge.textContent = String(state.inventory.length);
-        } else if (state.inventory.length > 0) {
-          invBtn.insertAdjacentHTML('beforeend', `<span class="tab-count" id="nav-inv-count">${state.inventory.length}</span>`);
-        }
-      }
+      syncInventoryNavBadges();
     }
   };
 
@@ -1701,18 +1715,25 @@ function scrollSelectedTargetIntoView() {
   }
 }
 
+function syncInventoryNavBadges() {
+  document.querySelectorAll('[data-inv-btn]').forEach((btn) => {
+    const existing = btn.querySelector('.nav-inv-count');
+    if (state.inventory.length > 0) {
+      if (existing) {
+        existing.textContent = String(state.inventory.length);
+      } else {
+        const cls = btn.classList.contains('mob-tab') ? 'mob-tab-badge nav-inv-count' : 'tab-count nav-inv-count';
+        btn.insertAdjacentHTML('beforeend', `<span class="${cls}">${state.inventory.length}</span>`);
+      }
+    } else if (existing) {
+      existing.remove();
+    }
+  });
+}
+
 function syncOpenCaseAfterSell() {
   updateHeaderBalance();
-  const invBtn = document.getElementById('nav-inventory-btn');
-  if (invBtn) {
-    const badge = document.getElementById('nav-inv-count');
-    if (state.inventory.length > 0) {
-      if (badge) badge.textContent = String(state.inventory.length);
-      else invBtn.insertAdjacentHTML('beforeend', `<span class="tab-count" id="nav-inv-count">${state.inventory.length}</span>`);
-    } else if (badge) {
-      badge.remove();
-    }
-  }
+  syncInventoryNavBadges();
   const winSlot = document.getElementById('win-banner-slot');
   if (winSlot) winSlot.innerHTML = renderWinBanner();
   state.wonEntries.forEach((entry, idx) => {
