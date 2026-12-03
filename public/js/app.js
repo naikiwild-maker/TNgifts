@@ -7,9 +7,9 @@ import {
   getGiftByName,
   rollCaseItem,
   getItemChance,
-} from './data.js?v=15';
-import { sound } from './sound.js?v=15';
-import { icon } from './icons.js?v=15';
+} from './data.js?v=16';
+import { sound } from './sound.js?v=16';
+import { icon } from './icons.js?v=16';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const FAKE_NAMES = [
@@ -1698,8 +1698,8 @@ function runUpgradeSpin() {
   const targetAngle = (targetPct / 100) * 360;
   const winAngle = (winChance / 100) * 360;
   const startAngle = state.upgradeRotation % 360;
-  const totalDelta = 360 * 6 + ((targetAngle - startAngle + 360) % 360);
-  const duration = 3200;
+  const totalDelta = 360 * 4 + ((targetAngle - startAngle + 360) % 360);
+  const duration = 5200;
   const startTime = performance.now();
   let lastTickStep = -1;
   let tensionPlayed = false;
@@ -1707,7 +1707,7 @@ function runUpgradeSpin() {
 
   const animate = (now) => {
     const t = Math.min(1, (now - startTime) / duration);
-    const eased = 1 - Math.pow(1 - t, 4);
+    const eased = 1 - Math.pow(1 - t, 3.6);
     const currentDeg = startAngle + totalDelta * eased;
     state.upgradeRotation = currentDeg;
 
@@ -1716,7 +1716,7 @@ function runUpgradeSpin() {
       needle.setAttribute('transform', `rotate(${currentDeg} 120 120)`);
     }
 
-    if (!tensionPlayed && t >= 0.64) {
+    if (!tensionPlayed && t >= 0.74) {
       tensionPlayed = true;
       sound.upgradeTension();
     }
