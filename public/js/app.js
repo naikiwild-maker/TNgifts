@@ -20,9 +20,9 @@ import {
   loadCommunityCases,
   publishCommunityCaseToServer,
   deleteCommunityCaseFromServer,
-} from './data.js?v=25';
-import { sound } from './sound.js?v=25';
-import { icon } from './icons.js?v=25';
+} from './data.js?v=26';
+import { sound } from './sound.js?v=26';
+import { icon } from './icons.js?v=26';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
@@ -265,8 +265,6 @@ function createDefaultBuilderDraft() {
     accent: CASE_THEMES[0].accent,
     pattern: 'grid',
     emblem: 'crown',
-    priceMode: 'auto',
-    manualPriceTon: 12,
     search: '',
     quickFilter: 'all', // 'all' | 'poop' | 'top' | 'cheap'
     items: defaultItems,
@@ -275,7 +273,7 @@ function createDefaultBuilderDraft() {
 
 function getBuilderMetrics() {
   const b = state.caseBuilder;
-  if (!b) return { resolved: [], totalW: 0, ev: 0, autoPriceTon: 5, finalPriceTon: 5, rtpPct: 0 };
+  if (!b) return { resolved: [], totalW: 0, ev: 0, autoPriceTon: 5, finalPriceTon: 5, rtpPct: 93 };
   const resolved = (b.items || [])
     .map((it) => {
       const gift = getGiftById(it.giftId);
@@ -286,9 +284,8 @@ function getBuilderMetrics() {
   const totalW = resolved.reduce((s, x) => s + x.weight, 0);
   const ev = totalW > 0 ? resolved.reduce((s, x) => s + (x.weight / totalW) * x.gift.tonPrice, 0) : 0;
   const autoPriceTon = Math.max(0.5, Number((ev / 0.93).toFixed(2)));
-  const finalPriceTon =
-    b.priceMode === 'manual' ? Math.max(0.2, Number((Number(b.manualPriceTon) || autoPriceTon).toFixed(2))) : autoPriceTon;
-  const rtpPct = finalPriceTon > 0 ? (ev / finalPriceTon) * 100 : 0;
+  const finalPriceTon = autoPriceTon;
+  const rtpPct = finalPriceTon > 0 ? (ev / finalPriceTon) * 100 : 93;
   return { resolved, totalW, ev, autoPriceTon, finalPriceTon, rtpPct };
 }
 
@@ -1590,14 +1587,9 @@ function renderCaseBuilderModal() {
             </div>
 
             <div class="cb-price-footer">
-              <div class="cb-price-modes">
-                <button class="cb-chip ${b.priceMode === 'auto' ? 'active' : ''}" data-action="cb-set-price-mode" data-val="auto">Авто-цена (${fmtPrice(autoPriceTon)})</button>
-                <button class="cb-chip ${b.priceMode === 'manual' ? 'active' : ''}" data-action="cb-set-price-mode" data-val="manual">Своя цена</button>
-                ${
-                  b.priceMode === 'manual'
-                    ? `<input id="cb-manual-price" class="cb-input" style="width:92px;padding:5px 8px" type="number" min="0.2" max="50000" step="0.5" value="${b.manualPriceTon}" />`
-                    : ''
-                }
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.28);font-size:12px">
+                <span style="color:#cbd5e1">Честная авто-цена (RTP ~93%):</span>
+                <strong id="cb-auto-price-val" style="color:#34d399;font-family:'JetBrains Mono',monospace">${fmtPrice(finalPriceTon)}</strong>
               </div>
               <button class="btn-upgrade-go" data-action="cb-publish" ${resolved.length < 2 ? 'disabled' : ''}>
                 ${icon('sparkles', 17, '#052e16')}
@@ -1815,6 +1807,8 @@ function bindDynamicInputs() {
     const rtpEl = document.getElementById('cb-rtp-summary');
     const { ev, rtpPct, finalPriceTon } = getBuilderMetrics();
     if (rtpEl) rtpEl.textContent = `Ср. дроп: ${fmtPrice(ev)} · RTP ${rtpPct.toFixed(0)}%`;
+    const autoPriceEl = document.getElementById('cb-auto-price-val');
+    if (autoPriceEl) autoPriceEl.textContent = fmtPrice(finalPriceTon);
     const pubBtn = document.querySelector('[data-action="cb-publish"] span');
     if (pubBtn) pubBtn.textContent = `Опубликовать кейс (${fmtPrice(finalPriceTon)})`;
   }
@@ -1853,15 +1847,6 @@ function bindDynamicInputs() {
       state.caseBuilder.search = e.target.value;
       const grid = document.getElementById('cb-picker-grid');
       if (grid) grid.innerHTML = renderCaseBuilderPickerCards();
-    });
-  }
-
-  const cbManualPrice = document.getElementById('cb-manual-price');
-  if (cbManualPrice) {
-    cbManualPrice.addEventListener('input', (e) => {
-      if (!state.caseBuilder) return;
-      state.caseBuilder.manualPriceTon = Number(e.target.value) || 0.2;
-      syncBuilderPreviewDom();
     });
   }
 
@@ -2689,14 +2674,6 @@ document.addEventListener('click', (e) => {
     const idx = Number(actEl.dataset.idx);
     sound.tap();
     state.caseBuilder.items.splice(idx, 1);
-    renderApp();
-  } else if (action === 'cb-set-price-mode') {
-    if (!state.caseBuilder) return;
-    sound.tap();
-    state.caseBuilder.priceMode = actEl.dataset.val === 'manual' ? 'manual' : 'auto';
-    if (state.caseBuilder.priceMode === 'manual') {
-      state.caseBuilder.manualPriceTon = getBuilderMetrics().autoPriceTon;
-    }
     renderApp();
   } else if (action === 'cb-publish') {
     publishBuilderCase();

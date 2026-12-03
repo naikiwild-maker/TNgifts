@@ -402,6 +402,9 @@ export function hydrateCustomCase(raw) {
     })
     .filter(Boolean);
   if (resolvedItems.length < 2) return null;
+  const totalW = resolvedItems.reduce((s, x) => s + x.weight, 0);
+  const ev = totalW > 0 ? resolvedItems.reduce((s, x) => s + (x.weight / totalW) * x.gift.tonPrice, 0) : 0;
+  const fairPriceTon = Math.max(0.5, Number((ev / 0.93).toFixed(2)));
   const bestGift = [...resolvedItems].sort((a, b) => b.gift.tonPrice - a.gift.tonPrice)[0].gift;
   return {
     id: String(raw.id || `user-${raw.createdAt || Date.now()}`),
@@ -409,7 +412,7 @@ export function hydrateCustomCase(raw) {
     subtitle: String(raw.subtitle || `Кейс игрока ${raw.author || '@player'}`).slice(0, 90),
     author: String(raw.author || '@player').slice(0, 24),
     badge: String(raw.badge || 'CUSTOM').slice(0, 10),
-    priceTon: Math.max(0.2, Number(Number(raw.priceTon || 5).toFixed(2))),
+    priceTon: fairPriceTon,
     cooldownSec: 0,
     accent: raw.accent || '#38BDF8',
     gradient: raw.gradient || CASE_THEMES[0].gradient,
