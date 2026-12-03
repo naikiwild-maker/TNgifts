@@ -22,9 +22,9 @@ import {
   loadCommunityCases,
   publishCommunityCaseToServer,
   deleteCommunityCaseFromServer,
-} from './data.js?v=28';
-import { sound } from './sound.js?v=28';
-import { icon } from './icons.js?v=28';
+} from './data.js?v=29';
+import { sound } from './sound.js?v=29';
+import { icon } from './icons.js?v=29';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
@@ -1156,13 +1156,19 @@ function renderCaseModal() {
 
           <div id="spin-actions-wrap" style="display:flex;align-items:center;gap:10px">
             ${
-              caseData.priceTon > 0 && state.balance < totalCost
-                ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
-                : ''
+              state.spinning
+                ? `<button id="case-skip-btn" class="btn-upgrade-skip case-skip-btn" data-action="skip-case-spin">${icon('skipForward', 16)}<span>Пропустить анимацию</span></button>`
+                : `
+                  ${
+                    caseData.priceTon > 0 && state.balance < totalCost
+                      ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
+                      : ''
+                  }
+                  <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${caseData.priceTon === 0 && cooldownLeft > 0 ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${caseData.priceTon === 0 && cooldownLeft > 0 ? '0.65' : '1'}">
+                    ${spinBtnLabel}
+                  </button>
+                `
             }
-            <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${state.spinning || (caseData.priceTon === 0 && cooldownLeft > 0) ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${state.spinning || (caseData.priceTon === 0 && cooldownLeft > 0) ? '0.65' : '1'}">
-              ${spinBtnLabel}
-            </button>
           </div>
         </div>
 
@@ -2018,6 +2024,7 @@ function buildSmartReel(caseData, winner) {
 }
 
 let spinRaf = null;
+let pendingCaseFinish = null;
 function startCaseSpin() {
   if (state.spinning) return;
   const caseData = findCaseById(state.activeCaseId);
@@ -2063,13 +2070,11 @@ function startCaseSpin() {
   const stages = Array.from({ length: count }, (_, idx) => document.getElementById(`roulette-stage-${idx}`));
   const stageWidth = tracks[0]?.parentElement?.clientWidth || 800;
   const winSlot = document.getElementById('win-banner-slot');
-  const spinBtn = document.getElementById('spin-case-btn');
+  const actionsWrap = document.getElementById('spin-actions-wrap');
   const fastBtn = document.getElementById('fast-mode-btn');
   if (winSlot) winSlot.innerHTML = '';
-  if (spinBtn) {
-    spinBtn.disabled = true;
-    spinBtn.style.opacity = '0.65';
-    spinBtn.innerHTML = `${icon('rotateCw', 17, '#fff')}Крутим ${count > 1 ? `x${count}...` : 'рулетку...'}`;
+  if (actionsWrap) {
+    actionsWrap.innerHTML = `<button id="case-skip-btn" class="btn-upgrade-skip case-skip-btn" data-action="skip-case-spin">${icon('skipForward', 16)}<span>Пропустить анимацию</span></button>`;
   }
   if (fastBtn) fastBtn.disabled = true;
   document.querySelectorAll('.qty-btn').forEach((b) => (b.disabled = true));
@@ -2110,9 +2115,93 @@ function startCaseSpin() {
   const anticipationTriggerT = state.fastMode ? 0.25 : 0.36;
   const startTime = performance.now();
   let lastTickIdx = -1;
+  let finished = false;
   sound.spinStart();
 
+  const resolveTrack = (idx, silent = false) => {
+    if (trackDone[idx]) return;
+    trackDone[idx] = true;
+    const tr = tracks[idx];
+    const st = stages[idx];
+    const isTop = trackTopFlags[idx];
+    if (st) st.classList.add('is-resolved');
+    if (st && isTop) {
+      st.classList.remove('is-top-anticipation');
+      st.classList.add('is-top-landed', getTopTierClass(winners[idx]));
+    }
+    if (tr) {
+      const cards = tr.querySelectorAll('.roulette-card');
+      cards.forEach((c, cIdx) => c.classList.add(cIdx === WIN_INDEX ? 'is-winner' : 'is-dimmed'));
+    }
+    const sellSlot = document.getElementById(`roulette-sell-slot-${idx}`);
+    if (sellSlot && newEntries[idx]) {
+      sellSlot.innerHTML = renderTrackSellPill(newEntries[idx]);
+    }
+    if (!silent && idx < count - 1) sound.tap();
+  };
+
+  const finalizeSpin = (skipped = false) => {
+    if (finished) return;
+    finished = true;
+    if (spinRaf) {
+      cancelAnimationFrame(spinRaf);
+      spinRaf = null;
+    }
+    pendingCaseFinish = null;
+
+    if (skipped) {
+      tracks.forEach((tr, idx) => {
+        if (tr) tr.style.transform = `translateX(-${targetOffsets[idx]}px)`;
+        resolveTrack(idx, true);
+      });
+    }
+
+    state.spinning = false;
+    state.wonEntries = newEntries;
+    const bestRarity = winners.reduce(
+      (best, g) => (RARITY_ORDER.indexOf(g.rarity) > RARITY_ORDER.indexOf(best) ? g.rarity : best),
+      'common'
+    );
+    sound.win(bestRarity);
+    winners.forEach((w) => addLiveDrop('@you (TNgifts)', w));
+
+    // Update modal controls & win banner in place without resetting scroll or tearing down roulette animations
+    if (winSlot) {
+      winSlot.innerHTML = renderWinBanner();
+    }
+    if (fastBtn) fastBtn.disabled = false;
+    document.querySelectorAll('.qty-btn').forEach((b) => (b.disabled = false));
+    const currentActionsWrap = document.getElementById('spin-actions-wrap');
+    if (currentActionsWrap) {
+      const nextCooldown = caseData.priceTon === 0 ? getCooldownLeft() : 0;
+      const nextCanAfford = caseData.priceTon === 0 ? nextCooldown <= 0 : state.balance >= totalCost;
+      const nextLabel =
+        caseData.priceTon === 0
+          ? nextCooldown > 0
+            ? `${icon('clock', 17, '#fff')}Бесплатно через ${nextCooldown}с`
+            : `${icon('sparkles', 17, '#fff')}Открыть БЕСПЛАТНО`
+          : !nextCanAfford
+            ? `Недостаточно (${fmtPrice(totalCost)})`
+            : `${icon('sparkles', 17, '#fff')}Открыть ${count > 1 ? `x${count} ` : ''}за ${fmtPrice(totalCost)}`;
+      currentActionsWrap.innerHTML = `
+        ${
+          caseData.priceTon > 0 && state.balance < totalCost
+            ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
+            : ''
+        }
+        <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${caseData.priceTon === 0 && nextCooldown > 0 ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${caseData.priceTon === 0 && nextCooldown > 0 ? '0.65' : '1'}">
+          ${nextLabel}
+        </button>
+      `;
+    }
+    updateHeaderBalance();
+    syncInventoryNavBadges();
+  };
+
+  pendingCaseFinish = () => finalizeSpin(true);
+
   const animate = (now) => {
+    if (finished) return;
     const elapsed = now - startTime;
     let allFinished = true;
 
@@ -2172,66 +2261,15 @@ function startCaseSpin() {
 
       if (t < 1) {
         allFinished = false;
-      } else if (!trackDone[idx]) {
-        trackDone[idx] = true;
-        if (st) st.classList.add('is-resolved');
-        if (st && isTop) {
-          st.classList.remove('is-top-anticipation');
-          st.classList.add('is-top-landed');
-        }
-        const cards = tr.querySelectorAll('.roulette-card');
-        cards.forEach((c, cIdx) => c.classList.add(cIdx === WIN_INDEX ? 'is-winner' : 'is-dimmed'));
-        const sellSlot = document.getElementById(`roulette-sell-slot-${idx}`);
-        if (sellSlot && newEntries[idx]) {
-          sellSlot.innerHTML = renderTrackSellPill(newEntries[idx]);
-        }
-        if (idx < count - 1) sound.tap();
+      } else {
+        resolveTrack(idx, false);
       }
     });
 
     if (!allFinished) {
       spinRaf = requestAnimationFrame(animate);
     } else {
-      state.spinning = false;
-      state.wonEntries = newEntries;
-      const bestRarity = winners.reduce(
-        (best, g) => (RARITY_ORDER.indexOf(g.rarity) > RARITY_ORDER.indexOf(best) ? g.rarity : best),
-        'common'
-      );
-      sound.win(bestRarity);
-      winners.forEach((w) => addLiveDrop('@you (TNgifts)', w));
-
-      // Update modal controls & win banner in place without resetting scroll or tearing down roulette animations
-      if (winSlot) {
-        winSlot.innerHTML = renderWinBanner();
-      }
-      if (fastBtn) fastBtn.disabled = false;
-      document.querySelectorAll('.qty-btn').forEach((b) => (b.disabled = false));
-      const actionsWrap = document.getElementById('spin-actions-wrap');
-      if (actionsWrap) {
-        const nextCooldown = caseData.priceTon === 0 ? getCooldownLeft() : 0;
-        const nextCanAfford = caseData.priceTon === 0 ? nextCooldown <= 0 : state.balance >= totalCost;
-        const nextLabel =
-          caseData.priceTon === 0
-            ? nextCooldown > 0
-              ? `${icon('clock', 17, '#fff')}Бесплатно через ${nextCooldown}с`
-              : `${icon('sparkles', 17, '#fff')}Открыть БЕСПЛАТНО`
-            : !nextCanAfford
-              ? `Недостаточно (${fmtPrice(totalCost)})`
-              : `${icon('sparkles', 17, '#fff')}Открыть ${count > 1 ? `x${count} ` : ''}за ${fmtPrice(totalCost)}`;
-        actionsWrap.innerHTML = `
-          ${
-            caseData.priceTon > 0 && state.balance < totalCost
-              ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
-              : ''
-          }
-          <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${caseData.priceTon === 0 && nextCooldown > 0 ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${caseData.priceTon === 0 && nextCooldown > 0 ? '0.65' : '1'}">
-            ${nextLabel}
-          </button>
-        `;
-      }
-      updateHeaderBalance();
-      syncInventoryNavBadges();
+      finalizeSpin(false);
     }
   };
 
@@ -2484,6 +2522,11 @@ document.addEventListener('click', (e) => {
     renderApp();
   } else if (action === 'spin-case') {
     startCaseSpin();
+  } else if (action === 'skip-case-spin') {
+    if (state.spinning && typeof pendingCaseFinish === 'function') {
+      sound.tap();
+      pendingCaseFinish();
+    }
   } else if (action === 'sell-won-one') {
     const uid = actEl.dataset.uid;
     if (!uid || state.soldWonUids[uid]) return;

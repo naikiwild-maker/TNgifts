@@ -2082,6 +2082,11 @@ select {
   color: #fff;
 }
 
+.btn-upgrade-skip.case-skip-btn {
+  padding: 0 22px;
+  font-size: 14px;
+}
+
 .btn-upgrade-go:hover:not(:disabled) {
   filter: brightness(1.06);
   transform: translateY(-1px);
@@ -2902,7 +2907,8 @@ select {
     width: 100%;
   }
 
-  #spin-case-btn {
+  #spin-case-btn,
+  #case-skip-btn {
     flex: 1;
     justify-content: center;
     padding: 13px 16px !important;
