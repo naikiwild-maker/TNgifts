@@ -402,10 +402,14 @@ export function getGiftByName(name) {
 }
 
 export function rollCaseItem(caseData) {
-  const totalWeight = caseData.items.reduce((acc, item) => acc + item.weight, 0);
+  const totalWeight = caseData.items.reduce((acc, item) => acc + (Number.isFinite(item.weight) && item.weight > 0 ? item.weight : 0), 0);
+  if (!Number.isFinite(totalWeight) || totalWeight <= 0) {
+    return caseData.items[0].gift;
+  }
   let roll = Math.random() * totalWeight;
   for (const item of caseData.items) {
-    roll -= item.weight;
+    const w = Number.isFinite(item.weight) && item.weight > 0 ? item.weight : 0;
+    roll -= w;
     if (roll <= 0) return item.gift;
   }
   return caseData.items[caseData.items.length - 1].gift;
@@ -461,21 +465,36 @@ export function calcSmartCaseWeights(gifts) {
   return raw.map((w) => Number(Math.max(0.01, (w / total) * 100).toFixed(2)));
 }
 
+const CUSTOM_CASE_TARGET_RTP = 0.94;
+
+export function clampCaseWeight(w) {
+  const num = Number(w);
+  if (!Number.isFinite(num)) return 1;
+  return Math.min(500, Math.max(0.01, Number(num.toFixed(2))));
+}
+
 export function calcAutoCasePrice(resolvedItems) {
-  const totalW = resolvedItems.reduce((s, x) => s + x.weight, 0);
-  const ev = totalW > 0 ? resolvedItems.reduce((s, x) => s + (x.weight / totalW) * x.gift.tonPrice, 0) : 0;
-  return Math.max(0.5, Number((ev * 0.98).toFixed(2)));
+  const weighted = resolvedItems.map((x) => ({
+    price: Math.max(0, Number(x?.gift?.tonPrice) || 0),
+    weight: clampCaseWeight(x?.weight),
+  }));
+  const totalW = weighted.reduce((s, x) => s + x.weight, 0);
+  const ev = totalW > 0 ? weighted.reduce((s, x) => s + (x.weight / totalW) * x.price, 0) : 0;
+  if (!Number.isFinite(ev) || ev <= 0) return 0.5;
+  const fairPrice = Math.ceil((ev / CUSTOM_CASE_TARGET_RTP) * 100) / 100;
+  return Math.max(0.5, Number(fairPrice.toFixed(2)));
 }
 
 export function hydrateCustomCase(raw) {
   if (!raw || !Array.isArray(raw.items)) return null;
   const resolvedItems = raw.items
+    .slice(0, 24)
     .map((it) => {
       const gid = Array.isArray(it) ? it[0] : it.giftId;
       const w = Array.isArray(it) ? it[1] : it.weight;
       const gift = byId[gid];
       if (!gift) return null;
-      return { gift, weight: Math.max(0.01, Number(w) || 1) };
+      return { gift, weight: clampCaseWeight(w) };
     })
     .filter(Boolean);
   if (resolvedItems.length < 2) return null;

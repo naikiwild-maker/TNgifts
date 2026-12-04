@@ -16,15 +16,16 @@ import {
   CASE_BADGES,
   calcSmartCaseWeights,
   calcAutoCasePrice,
+  clampCaseWeight,
   hydrateCustomCase,
   encodeCaseShareToken,
   decodeCaseShareToken,
   loadCommunityCases,
   publishCommunityCaseToServer,
   deleteCommunityCaseFromServer,
-} from './data.js?v=35';
-import { sound } from './sound.js?v=35';
-import { icon } from './icons.js?v=35';
+} from './data.js?v=36';
+import { sound } from './sound.js?v=36';
+import { icon } from './icons.js?v=36';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
@@ -365,21 +366,28 @@ function createDefaultBuilderDraft() {
   return draft;
 }
 
+function fmtProfitPct(pct) {
+  const v = Number(pct) || 0;
+  if (v <= 0) return '0%';
+  if (v < 1) return `${v.toFixed(2).replace(/\.?0+$/, '')}%`;
+  return `${Math.round(v)}%`;
+}
+
 function getBuilderMetrics() {
   const b = state.caseBuilder;
-  if (!b) return { resolved: [], totalW: 0, ev: 0, autoPriceTon: 5, finalPriceTon: 5, rtpPct: 102, profitChance: 25 };
+  if (!b) return { resolved: [], totalW: 0, ev: 0, autoPriceTon: 5, finalPriceTon: 5, rtpPct: 94, profitChance: 25 };
   const resolved = (b.items || [])
     .map((it) => {
       const gift = getGiftById(it.giftId);
       if (!gift) return null;
-      return { gift, giftId: gift.id, weight: Math.max(0.01, Number(it.weight) || 1) };
+      return { gift, giftId: gift.id, weight: clampCaseWeight(it.weight) };
     })
     .filter(Boolean);
   const totalW = resolved.reduce((s, x) => s + x.weight, 0);
   const ev = totalW > 0 ? resolved.reduce((s, x) => s + (x.weight / totalW) * x.gift.tonPrice, 0) : 0;
   const autoPriceTon = calcAutoCasePrice(resolved);
   const finalPriceTon = autoPriceTon;
-  const rtpPct = finalPriceTon > 0 ? (ev / finalPriceTon) * 100 : 102;
+  const rtpPct = finalPriceTon > 0 ? (ev / finalPriceTon) * 100 : 94;
   const profitChance =
     totalW > 0
       ? (resolved.reduce((s, x) => s + (x.gift.tonPrice >= finalPriceTon ? x.weight : 0), 0) / totalW) * 100
@@ -1711,7 +1719,7 @@ function renderCaseBuilderModal() {
               <div class="cb-picker-head" style="gap:8px;flex-wrap:wrap">
                 <span class="cb-label" style="margin:0">Содержимое кейса (${resolved.length}/20)</span>
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  <span id="cb-rtp-summary" style="font-size:11px;color:#94a3b8">Ср. дроп: ${fmtPrice(ev)} · Окуп: <strong style="color:${profitChance >= 15 ? '#34d399' : '#fbbf24'}">${profitChance.toFixed(0)}%</strong> · RTP ${rtpPct.toFixed(0)}%</span>
+                  <span id="cb-rtp-summary" style="font-size:11px;color:#94a3b8">Ср. дроп: ${fmtPrice(ev)} · Окуп: <strong style="color:${profitChance >= 15 ? '#34d399' : profitChance > 0 ? '#fbbf24' : '#f87171'}">${fmtProfitPct(profitChance)}</strong> · RTP ${rtpPct.toFixed(1)}%</span>
                   <button class="cb-chip ${b.autoWeights !== false ? 'active' : ''}" data-action="cb-auto-weights" title="Сбалансировать шансы выпадения относительно цен в кейсе">${icon('sparkles', 11)}Авто-шансы</button>
                 </div>
               </div>
@@ -1743,8 +1751,8 @@ function renderCaseBuilderModal() {
             </div>
 
             <div class="cb-price-footer">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.28);font-size:12px">
-                <span style="color:#cbd5e1">Авто-цена по кейсу (RTP ~${rtpPct.toFixed(0)}%, окуп <strong id="cb-profit-val" style="color:${profitChance >= 15 ? '#34d399' : '#fbbf24'}">${profitChance.toFixed(0)}%</strong>):</span>
+              <div id="cb-auto-price-box" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:${profitChance > 0 ? 'rgba(16,185,129,0.1)' : 'rgba(245,158,11,0.1)'};border:1px solid ${profitChance > 0 ? 'rgba(16,185,129,0.28)' : 'rgba(245,158,11,0.32)'};font-size:12px">
+                <span id="cb-auto-price-label" style="color:#cbd5e1">Авто-цена по кейсу (RTP ~${rtpPct.toFixed(1)}%, окуп <strong id="cb-profit-val" style="color:${profitChance >= 15 ? '#34d399' : profitChance > 0 ? '#fbbf24' : '#f87171'}">${fmtProfitPct(profitChance)}</strong>):</span>
                 <strong id="cb-auto-price-val" style="color:#34d399;font-family:'JetBrains Mono',monospace">${fmtPrice(finalPriceTon)}</strong>
               </div>
               <button class="btn-upgrade-go" data-action="cb-publish" ${resolved.length < 2 ? 'disabled' : ''}>
@@ -2006,12 +2014,16 @@ function bindDynamicInputs() {
     const rtpEl = document.getElementById('cb-rtp-summary');
     const { ev, rtpPct, finalPriceTon, profitChance } = getBuilderMetrics();
     if (rtpEl) {
-      rtpEl.innerHTML = `Ср. дроп: ${fmtPrice(ev)} · Окуп: <strong style="color:${profitChance >= 15 ? '#34d399' : '#fbbf24'}">${profitChance.toFixed(0)}%</strong> · RTP ${rtpPct.toFixed(0)}%`;
+      rtpEl.innerHTML = `Ср. дроп: ${fmtPrice(ev)} · Окуп: <strong style="color:${profitChance >= 15 ? '#34d399' : profitChance > 0 ? '#fbbf24' : '#f87171'}">${fmtProfitPct(profitChance)}</strong> · RTP ${rtpPct.toFixed(1)}%`;
     }
-    const profitEl = document.getElementById('cb-profit-val');
-    if (profitEl) {
-      profitEl.textContent = `${profitChance.toFixed(0)}%`;
-      profitEl.style.color = profitChance >= 15 ? '#34d399' : '#fbbf24';
+    const priceBox = document.getElementById('cb-auto-price-box');
+    if (priceBox) {
+      priceBox.style.background = profitChance > 0 ? 'rgba(16,185,129,0.1)' : 'rgba(245,158,11,0.1)';
+      priceBox.style.borderColor = profitChance > 0 ? 'rgba(16,185,129,0.28)' : 'rgba(245,158,11,0.32)';
+    }
+    const priceLabel = document.getElementById('cb-auto-price-label');
+    if (priceLabel) {
+      priceLabel.innerHTML = `Авто-цена по кейсу (RTP ~${rtpPct.toFixed(1)}%, окуп <strong id="cb-profit-val" style="color:${profitChance >= 15 ? '#34d399' : profitChance > 0 ? '#fbbf24' : '#f87171'}">${fmtProfitPct(profitChance)}</strong>):`;
     }
     const autoWeightsBtn = document.querySelector('[data-action="cb-auto-weights"]');
     if (autoWeightsBtn) autoWeightsBtn.classList.toggle('active', state.caseBuilder?.autoWeights !== false);
@@ -2062,7 +2074,7 @@ function bindDynamicInputs() {
     inp.addEventListener('input', (e) => {
       if (!state.caseBuilder) return;
       const idx = Number(e.target.dataset.cbWeightIdx);
-      const val = Math.max(0.01, Number(e.target.value) || 0.01);
+      const val = clampCaseWeight(e.target.value);
       if (state.caseBuilder.items[idx]) {
         state.caseBuilder.autoWeights = false;
         state.caseBuilder.items[idx].weight = val;

@@ -95,10 +95,13 @@ const server = http.createServer(async (req, res) => {
           pattern: String(body.pattern || 'grid').slice(0, 16),
           emblem: String(body.emblem || 'gift').slice(0, 24),
           coverGiftId: body.coverGiftId ? String(body.coverGiftId).slice(0, 64) : null,
-          items: body.items.slice(0, 24).map((it) => ({
-            giftId: String(it.giftId || '').slice(0, 64),
-            weight: Math.max(0.05, Math.min(1000, Number(it.weight) || 1)),
-          })),
+          items: body.items.slice(0, 24).map((it) => {
+            const w = Number(it.weight);
+            return {
+              giftId: String(it.giftId || '').slice(0, 64),
+              weight: Number.isFinite(w) ? Math.min(500, Math.max(0.01, Number(w.toFixed(2)))) : 1,
+            };
+          }),
           createdAt: Number(body.createdAt) || Date.now(),
           isCustom: true,
         };
