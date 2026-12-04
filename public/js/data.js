@@ -52,8 +52,8 @@ let starterCases = [];
 
 export async function loadGiftsDatabase() {
   const [res, mRes] = await Promise.all([
-    fetch('./data/gifts-db.json?v=23'),
-    fetch('./data/models-catalog.json?v=23'),
+    fetch('./data/gifts-db.json?v=34'),
+    fetch('./data/models-catalog.json?v=34'),
   ]);
   if (!res.ok) throw new Error('Не удалось загрузить базу подарков');
   giftsList = await res.json();
@@ -73,6 +73,11 @@ export async function loadGiftsDatabase() {
     if (!gift) throw new Error(`Подарок не найден в базе: ${name}`);
     return { gift, weight };
   };
+
+  const allJarModels = giftsList
+    .filter((g) => g.baseName === 'Restless Jar' && g.isModel)
+    .sort((a, b) => a.tonPrice - b.tonPrice || a.name.localeCompare(b.name))
+    .map((gift) => ({ gift, weight: Number(gift.modelRarity) || 1.5 }));
 
   starterCases = [
     {
@@ -138,6 +143,18 @@ export async function loadGiftsDatabase() {
         pick('Happy Brownie · Modern Art', 0.14),
         pick('Happy Brownie · Kinky Stinky', 0.08),
       ],
+    },
+    {
+      id: 'varenye',
+      name: 'Варенье',
+      subtitle: 'Все 50 моделей Restless Jar — от Chocolate до редчайшего Gift Holder',
+      badge: 'JAR',
+      priceTon: 8,
+      cooldownSec: 0,
+      accent: '#F43F5E',
+      gradient: 'linear-gradient(135deg, #881337 0%, #111115 62%, #4C0519 100%)',
+      coverGiftId: 'm_5870784783948186838_5231304070999868093',
+      items: allJarModels,
     },
     {
       id: 'gazyava-kiriki',

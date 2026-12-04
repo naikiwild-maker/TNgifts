@@ -267,7 +267,7 @@ for base_name, mlist in models_by_gift.items():
         key=lambda m: (float(m.get("rarity") if m.get("rarity") is not None else (m.get("rarityPermille", 20) / 10.0)), m["name"]),
     )
 
-    if norm(base_name) == "happy brownie":
+    if norm(base_name) in ("happy brownie", "restless jar"):
         chosen = sorted_m
     else:
         n = len(sorted_m)
