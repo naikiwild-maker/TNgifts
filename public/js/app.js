@@ -22,9 +22,9 @@ import {
   loadCommunityCases,
   publishCommunityCaseToServer,
   deleteCommunityCaseFromServer,
-} from './data.js?v=29';
-import { sound } from './sound.js?v=29';
-import { icon } from './icons.js?v=29';
+} from './data.js?v=31';
+import { sound } from './sound.js?v=31';
+import { icon } from './icons.js?v=31';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
@@ -348,15 +348,15 @@ function renderCaseCard(c, { isPreview = false } = {}) {
   const isMine = c.isCustom && state.myCaseIds.includes(c.id);
 
   return `
-    <div class="case-card ${patternCls} ${isPreview ? 'is-preview' : ''}" ${isPreview ? '' : `data-action="open-case" data-case-id="${esc(c.id)}"`} style="background:${esc(c.gradient)};--case-accent:${esc(c.accent)}">
-      <div>
+    <div class="case-card ${patternCls} ${isPreview ? 'is-preview' : ''}" ${isPreview ? '' : `data-action="open-case" data-case-id="${esc(c.id)}"`} style="--case-bg:${esc(c.gradient)};--case-accent:${esc(c.accent)}">
+      <div class="case-card-body">
         <div class="case-card-top">
-          <div style="display:flex;align-items:center;gap:5px;min-width:0">
-            <span class="case-badge" style="color:${esc(c.accent)};border-color:${esc(c.accent)}55">${esc(c.badge)}</span>
+          <div style="display:flex;align-items:center;gap:6px;min-width:0">
+            <span class="case-badge" style="color:${esc(c.accent)};border-color:${esc(c.accent)}40">${esc(c.badge)}</span>
             ${c.isCustom && c.author ? `<span class="case-author-pill" title="Автор кейса">${esc(c.author)}</span>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:6px">
-            <span class="case-count">${(c.items || []).length} подарков</span>
+            <span class="case-count">${(c.items || []).length} шт.</span>
             ${
               isMine && !isPreview
                 ? `<button class="case-mini-action is-danger" data-action="delete-custom-case" data-case-id="${esc(c.id)}" title="Удалить мой кейс">${icon('trash2', 13)}</button>`
@@ -370,7 +370,7 @@ function renderCaseCard(c, { isPreview = false } = {}) {
             c.coverImage
               ? `<img src="${esc(c.coverImage)}" alt="${esc(c.name)}" class="case-cover-img case-cover-custom" loading="lazy" />`
               : showEmblem
-                ? `<div class="case-emblem-medallion" style="--emblem-color:${esc(c.accent)}">${icon(c.emblem, 46, c.accent)}</div>`
+                ? `<div class="case-emblem-medallion" style="--emblem-color:${esc(c.accent)}">${icon(c.emblem, 44, c.accent)}</div>`
                 : coverGift
                   ? giftImgTag(coverGift, 'case-cover-img')
                   : ''
@@ -384,7 +384,7 @@ function renderCaseCard(c, { isPreview = false } = {}) {
         <p class="case-sub">${esc(c.subtitle)}</p>
       </div>
       <div class="case-open-cta">
-        <span>Открыть кейс</span>
+        <span>Открыть</span>
         ${ctaPrice}
       </div>
     </div>
@@ -393,7 +393,6 @@ function renderCaseCard(c, { isPreview = false } = {}) {
 
 function renderCasesTab() {
   const cases = getStarterCases();
-  const allCount = cases.length + state.customCases.length;
   const heroGifts = ['Plush Pepe', "Durov's Cap", 'Heart Locket']
     .map((n) => getGiftByName(n))
     .filter(Boolean);
@@ -401,39 +400,26 @@ function renderCasesTab() {
   return `
     <section class="hero-banner">
       <div class="hero-left">
-        <div class="hero-pill">
-          ${icon('sparkles', 13, '#38bdf8')}
-          ${getGifts().length} подарков и моделей (${getTotalModelsCount().toLocaleString('ru-RU')} вариантов) · 100% Free
+        <div class="hero-kicker">
+          <span>${getGifts().length} подарков</span>
+          <span class="hero-kicker-dot"></span>
+          <span>${getTotalModelsCount().toLocaleString('ru-RU')} моделей</span>
+          <span class="hero-kicker-dot"></span>
+          <span>Цены TON</span>
         </div>
-        <h1 class="hero-title">
-          Крути кейсы <span>TNgifts</span> и выбивай редкие Telegram-подарки
-        </h1>
+        <h1 class="hero-title">Кейсы Telegram-подарков</h1>
         <p class="hero-desc">
-          Реальные рыночные цены TON, сотни коллекционных моделей, конструктор своих кейсов и быстрый Апгрейд без реальных денег.
+          Прозрачные шансы, быстрая прокрутка до x5, конструктор авторских кейсов и апгрейд.
         </p>
         <div class="hero-cta-row">
           <button class="btn-primary" data-action="open-case" data-case-id="free-welcome">
-            ${icon('gift', 17, '#fff')}
-            Открыть Free Welcome Box
+            ${icon('gift', 16, '#fff')}
+            Free Welcome Box
           </button>
           <button class="btn-secondary" data-action="open-case-builder">
-            ${icon('plus', 16, '#38bdf8')}
-            Создать свой кейс
+            ${icon('plus', 15, 'currentColor')}
+            Создать кейс
           </button>
-        </div>
-        <div class="hero-stats-row">
-          <div class="hero-stat">
-            <strong>${getGifts().length} / ${getTotalModelsCount().toLocaleString('ru-RU')}</strong>
-            <span>Подарков и моделей</span>
-          </div>
-          <div class="hero-stat">
-            <strong>${allCount} кейсов</strong>
-            <span>Открытие до x5</span>
-          </div>
-          <div class="hero-stat">
-            <strong style="color:#4ade80">0 ₽ / 100% Free</strong>
-            <span>Бесплатные депозиты</span>
-          </div>
         </div>
       </div>
 
@@ -442,8 +428,8 @@ function renderCasesTab() {
           .map((g) => {
             const rCfg = RARITY_CONFIG[g.rarity];
             return `
-          <div class="hero-pedestal" style="--pedestal-border:${rCfg.border};--pedestal-glow:${rCfg.glow}" title="${esc(g.name)} · ${fmtPrice(g.tonPrice)}">
-            <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
+          <div class="hero-pedestal" style="--pedestal-color:${rCfg.color}" title="${esc(g.name)} · ${fmtPrice(g.tonPrice)}">
+            <span class="hero-pedestal-dot" style="background:${rCfg.color}"></span>
             ${giftImgTag(g)}
             <div class="hero-pedestal-name">${esc(g.name)}</div>
             <div class="hero-pedestal-price">${fmtPrice(g.tonPrice)}</div>
@@ -456,16 +442,11 @@ function renderCasesTab() {
 
     <div class="section-head">
       <div>
-        <h2 class="section-title">Стартовые кейсы</h2>
+        <h2 class="section-title">Кейсы</h2>
         <p class="section-sub">
-          Выбери кейс — внутри только реальные подарки Telegram и прозрачные шансы
-          ${state.openedCount > 0 ? ` · Открыто тобой: ${state.openedCount}` : ''}
+          Официальные наборы с реальными подарками Telegram${state.openedCount > 0 ? ` · Открыто: ${state.openedCount}` : ''}
         </p>
       </div>
-      <button class="btn-secondary" data-action="open-case-builder">
-        ${icon('palette', 15, '#38bdf8')}
-        Создать кейс
-      </button>
     </div>
 
     <div class="cases-grid">
@@ -1084,7 +1065,7 @@ function renderCaseModal() {
         <div class="modal-header">
           <div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <h2 style="font-size:22px;font-weight:800;font-family:'Unbounded','Manrope',sans-serif">${esc(caseData.name)}</h2>
+              <h2 style="font-size:21px;font-weight:800;letter-spacing:-0.02em">${esc(caseData.name)}</h2>
               <span class="case-badge" style="border-color:${caseData.accent};color:${caseData.accent}">${esc(caseData.badge)}</span>
             </div>
             <p style="font-size:13px;color:#94a3b8;margin-top:4px">${esc(caseData.subtitle)}</p>
@@ -1651,10 +1632,9 @@ function renderApp() {
       <header class="top-header">
         <div class="header-inner">
           <div class="brand" data-tab="cases">
-            <div class="brand-icon">${icon('gift', 20, '#fff')}</div>
+            <div class="brand-icon">${icon('gift', 18, '#fff')}</div>
             <div class="brand-text">
-              <div class="brand-title">TNgifts<span class="brand-demo-tag">FREE PLAY</span></div>
-              <div class="brand-sub">Кейсы Telegram-подарков без доната</div>
+              <div class="brand-title">TNgifts<span class="brand-demo-tag">FREE</span></div>
             </div>
           </div>
 
@@ -1669,8 +1649,8 @@ function renderApp() {
             <button class="nav-tab ${state.tab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">
               ${icon('arrowUpRight', 15)}Апгрейд
             </button>
-            <button class="nav-tab ${state.tab === 'database' ? 'active' : ''}" data-tab="database">
-              ${icon('database', 15)}База (${giftsCount})
+            <button class="nav-tab ${state.tab === 'database' ? 'active' : ''}" data-tab="database" title="База: ${giftsCount} подарков и моделей">
+              ${icon('database', 15)}База
             </button>
             <button class="nav-tab ${state.tab === 'inventory' ? 'active' : ''}" data-tab="inventory" data-inv-btn="1">
               ${icon('package', 15)}Инвентарь
@@ -1685,7 +1665,7 @@ function renderApp() {
               <button class="currency-btn ${state.currency === 'gram' ? 'active-gram' : ''}" data-action="set-currency" data-currency="gram">GRAM</button>
             </div>
             <button class="icon-btn" data-action="toggle-sound" title="${state.soundOn ? 'Выключить звук' : 'Включить звук'}">
-              ${icon(state.soundOn ? 'volume2' : 'volumeX', 17)}
+              ${icon(state.soundOn ? 'volume2' : 'volumeX', 16)}
             </button>
             <div class="balance-widget">
               <div class="balance-value">
@@ -1693,7 +1673,7 @@ function renderApp() {
                 <span id="header-balance">${fmtBalance(state.balance)}</span>
               </div>
               <button class="free-dep-btn" data-action="open-deposit">
-                ${icon('plus', 14, '#fff')}<span class="dep-text-desktop">Бесплатный деп</span><span class="dep-text-mobile">Деп</span>
+                ${icon('plus', 14, '#052e16')}<span class="dep-text-desktop">Депозит</span><span class="dep-text-mobile">Деп</span>
               </button>
             </div>
           </div>
