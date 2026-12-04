@@ -22,9 +22,9 @@ import {
   loadCommunityCases,
   publishCommunityCaseToServer,
   deleteCommunityCaseFromServer,
-} from './data.js?v=32';
-import { sound } from './sound.js?v=32';
-import { icon } from './icons.js?v=32';
+} from './data.js?v=33';
+import { sound } from './sound.js?v=33';
+import { icon } from './icons.js?v=33';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
@@ -54,6 +54,7 @@ const state = {
   freeCooldownUntil: 0,
   openedCount: 0,
   soundOn: true,
+  streamerMode: false,
   activeCaseId: null,
   showDeposit: false,
   fastMode: false,
@@ -111,13 +112,85 @@ function esc(str) {
     .replaceAll("'", '&#39;');
 }
 
+const YT_SENSITIVE_RE =
+  /shit|poop|poo|scat|stinky|kinky|cigar|baked|herbalist|purple haze|thug life|beer|wine|champagne|cocktail|vampire|coffin|tombstone|blood|devil|demon|hellscape|dirty bomb|flush|stool|dung|dead/i;
+
+function sf(normalText, safeText) {
+  return state.streamerMode ? safeText : normalText;
+}
+
+function ytSafeGiftName(name) {
+  const str = String(name || '');
+  if (!state.streamerMode) return str;
+  if (str.startsWith('Happy Brownie · ') && YT_SENSITIVE_RE.test(str)) {
+    return 'Happy Brownie · Collector';
+  }
+  if (str.startsWith('Pet Snake · ') && YT_SENSITIVE_RE.test(str)) {
+    return 'Pet Snake · Emerald';
+  }
+  if (str.startsWith('Snoop Cigar')) {
+    return str.replace(/Snoop Cigar/gi, 'Vintage Tube').replace(YT_SENSITIVE_RE, 'Edition');
+  }
+  if (str.startsWith('Snoop Dogg')) {
+    return str.replace(/Snoop Dogg/gi, 'Hip-Hop Buddy').replace(YT_SENSITIVE_RE, 'Edition');
+  }
+  if (str.startsWith('Vintage Cigar')) {
+    return str.replace(/Vintage Cigar/gi, 'Retro Keepsake').replace(YT_SENSITIVE_RE, 'Classic');
+  }
+  if (str.startsWith('Spiced Wine')) {
+    return str.replace(/Spiced Wine/gi, 'Berry Nectar').replace(YT_SENSITIVE_RE, 'Special');
+  }
+  if (/^Champagne Bottle$/i.test(str)) return 'Sparkling Bottle';
+  if (/^Vampire Coffin$/i.test(str)) return 'Mystery Chest';
+  if (/^RIP Tombstone$/i.test(str)) return 'Stone Monument';
+  if (/^Coconut Cocktail$/i.test(str)) return 'Tropical Coconut';
+  return str.replace(YT_SENSITIVE_RE, 'Edition');
+}
+
+function ytSafeCaseView(c) {
+  if (!state.streamerMode || !c) return c;
+  if (c.id === 'kakulka') {
+    const brownie = getGiftByName('Happy Brownie');
+    return {
+      ...c,
+      name: 'Брауни Микс',
+      subtitle: 'Коллекционные серии Happy Brownie без реальных денег',
+      badge: 'MIX',
+      coverImage: null,
+      coverGiftId: brownie?.id || c.coverGiftId,
+    };
+  }
+  const safeNameMap = {
+    'ton-starter': 'Базовый Микс',
+    'gazyava-kiriki': 'Еда и Напитки',
+    'free-welcome': 'Стартовый Бокс',
+  };
+  const safeBadge = String(c.badge || '').replace(/TON/gi, 'PTS').replace(/★/g, 'PTS');
+  const rawName = safeNameMap[c.id] || ytSafeGiftName(c.name).replace(/TON/gi, 'PTS').replace(/какульк[а-я]*/gi, 'Брауни');
+  return {
+    ...c,
+    name: rawName,
+    badge: safeBadge,
+    subtitle: String(c.subtitle || '')
+      .replace(/какашк[а-я]*/gi, 'модели')
+      .replace(/кейс[а-я]*/gi, 'набор')
+      .replace(/рулетк[а-я]*/gi, 'лента')
+      .replace(/рыночным ценам/gi, 'игровым очкам')
+      .replace(/TON/gi, 'PTS'),
+  };
+}
+
 function giftImgTag(gift, extraClass = '', extraStyle = '', eager = false) {
-  return `<img src="${esc(gift.image)}" alt="${esc(gift.name)}" class="${extraClass}" style="${extraStyle}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(gift.fallbackImage)}';}" />`;
+  return `<img src="${esc(gift.image)}" alt="${esc(ytSafeGiftName(gift.name))}" class="${extraClass}" style="${extraStyle}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(gift.fallbackImage)}';}" />`;
 }
 
 function fmtPrice(tonAmount, { fixed2 = false, signed = false } = {}) {
   const num = Number(tonAmount) || 0;
   const prefix = signed && num > 0 ? '+' : '';
+  if (state.streamerMode) {
+    const formatted = fixed2 ? num.toFixed(2) : String(Number(num.toFixed(2)));
+    return `${prefix}${formatted} PTS`;
+  }
   if (state.currency === 'stars') {
     const starsVal = Math.round(num * STARS_PER_TON);
     return `${prefix}${starsVal.toLocaleString('ru-RU')} ★`;
@@ -128,10 +201,11 @@ function fmtPrice(tonAmount, { fixed2 = false, signed = false } = {}) {
 }
 
 function fmtBalance(tonAmount) {
-  return fmtPrice(tonAmount, { fixed2: state.currency !== 'stars' });
+  return fmtPrice(tonAmount, { fixed2: state.streamerMode || state.currency !== 'stars' });
 }
 
 function currencyUnitLabel() {
+  if (state.streamerMode) return 'Очки PTS';
   if (state.currency === 'stars') return 'Звёзды ★';
   if (state.currency === 'gram') return 'GRAM';
   return 'TON';
@@ -151,6 +225,7 @@ function loadSaved() {
     if (typeof parsed.openedCount === 'number') state.openedCount = parsed.openedCount;
     if (Array.isArray(parsed.usedPromos)) state.usedPromos = parsed.usedPromos;
     if (typeof parsed.upgradeFast === 'boolean') state.upgradeFast = parsed.upgradeFast;
+    if (typeof parsed.streamerMode === 'boolean') state.streamerMode = parsed.streamerMode;
   } catch {
     // ignore
   }
@@ -168,6 +243,7 @@ function saveState() {
         openedCount: state.openedCount,
         usedPromos: state.usedPromos,
         upgradeFast: state.upgradeFast,
+        streamerMode: state.streamerMode,
       })
     );
   } catch {
@@ -207,15 +283,19 @@ function addLiveDrop(user, gift) {
 }
 
 function renderLiveChips() {
-  return state.liveDrops
-    .map((drop) => {
+  const sourceDrops = state.streamerMode
+    ? state.liveDrops.filter((d) => !YT_SENSITIVE_RE.test(d.gift.name))
+    : state.liveDrops;
+  return sourceDrops
+    .map((drop, i) => {
       const rCfg = RARITY_CONFIG[drop.gift.rarity];
+      const safeUser = state.streamerMode ? `collector_${(i % 9) + 1}` : drop.user;
       return `
         <div class="live-drop-chip" style="--chip-border: ${rCfg.border}">
           ${giftImgTag(drop.gift)}
           <div class="live-drop-meta">
-            <span class="live-drop-name">${esc(drop.gift.name)}</span>
-            <span class="live-drop-sub">${esc(drop.user)} · <strong style="color:${rCfg.color}">${fmtPrice(drop.gift.tonPrice)}</strong></span>
+            <span class="live-drop-name">${esc(ytSafeGiftName(drop.gift.name))}</span>
+            <span class="live-drop-sub">${esc(safeUser)} · <strong style="color:${rCfg.color}">${fmtPrice(drop.gift.tonPrice)}</strong></span>
           </div>
         </div>
       `;
@@ -335,7 +415,8 @@ function buildShareUrlForCase(rawDef) {
   return `${window.location.origin}${window.location.pathname}#case=${token}`;
 }
 
-function renderCaseCard(c, { isPreview = false } = {}) {
+function renderCaseCard(rawCase, { isPreview = false } = {}) {
+  const c = ytSafeCaseView(rawCase);
   const cooldownLeft = getCooldownLeft();
   const coverGift = getGiftById(c.coverGiftId) || c.items?.[0]?.gift || getGifts()[0];
   const previews = [...(c.items || [])].sort((a, b) => b.gift.tonPrice - a.gift.tonPrice).slice(0, 4);
@@ -379,14 +460,14 @@ function renderCaseCard(c, { isPreview = false } = {}) {
           }
         </div>
         <div class="case-mini-previews">
-          ${previews.map((p) => `<div class="case-mini-item" title="${esc(p.gift.name)}">${giftImgTag(p.gift)}</div>`).join('')}
+          ${previews.map((p) => `<div class="case-mini-item" title="${esc(ytSafeGiftName(p.gift.name))}">${giftImgTag(p.gift)}</div>`).join('')}
           ${(c.items || []).length > 4 ? `<span class="case-mini-more">+${c.items.length - 4}</span>` : ''}
         </div>
         <h3 class="case-name">${esc(c.name)}</h3>
         <p class="case-sub">${esc(c.subtitle)}</p>
       </div>
       <div class="case-open-cta">
-        <span>Открыть</span>
+        <span>${sf('Открыть', 'Распаковать')}</span>
         ${ctaPrice}
       </div>
     </div>
@@ -407,20 +488,23 @@ function renderCasesTab() {
           <span class="hero-kicker-dot"></span>
           <span>${getTotalModelsCount().toLocaleString('ru-RU')} моделей</span>
           <span class="hero-kicker-dot"></span>
-          <span>Цены TON</span>
+          <span>${sf('Цены TON', 'Виртуальные очки')}</span>
         </div>
-        <h1 class="hero-title">Кейсы Telegram-подарков</h1>
+        <h1 class="hero-title">${sf('Кейсы Telegram-подарков', 'Коллекция наборов Telegram')}</h1>
         <p class="hero-desc">
-          Прозрачные шансы, быстрая прокрутка до x5, конструктор авторских кейсов и апгрейд.
+          ${sf(
+            'Прозрачные шансы, быстрая прокрутка до x5, конструктор авторских кейсов и апгрейд.',
+            'Игровой симулятор коллекций без реальных денег, ставок и вывода средств.'
+          )}
         </p>
         <div class="hero-cta-row">
           <button class="btn-primary" data-action="open-case" data-case-id="free-welcome">
             ${icon('gift', 16, '#fff')}
-            Free Welcome Box
+            ${sf('Free Welcome Box', 'Стартовый набор')}
           </button>
           <button class="btn-secondary" data-action="open-case-builder">
             ${icon('plus', 15, 'currentColor')}
-            Создать кейс
+            ${sf('Создать кейс', 'Собрать набор')}
           </button>
         </div>
       </div>
@@ -430,10 +514,10 @@ function renderCasesTab() {
           .map((g) => {
             const rCfg = RARITY_CONFIG[g.rarity];
             return `
-          <div class="hero-pedestal" style="--pedestal-color:${rCfg.color}" title="${esc(g.name)} · ${fmtPrice(g.tonPrice)}">
+          <div class="hero-pedestal" style="--pedestal-color:${rCfg.color}" title="${esc(ytSafeGiftName(g.name))} · ${fmtPrice(g.tonPrice)}">
             <span class="hero-pedestal-dot" style="background:${rCfg.color}"></span>
             ${giftImgTag(g)}
-            <div class="hero-pedestal-name">${esc(g.name)}</div>
+            <div class="hero-pedestal-name">${esc(ytSafeGiftName(g.name))}</div>
             <div class="hero-pedestal-price">${fmtPrice(g.tonPrice)}</div>
           </div>
         `;
@@ -444,9 +528,12 @@ function renderCasesTab() {
 
     <div class="section-head">
       <div>
-        <h2 class="section-title">Кейсы</h2>
+        <h2 class="section-title">${sf('Кейсы', 'Наборы')}</h2>
         <p class="section-sub">
-          Официальные наборы с реальными подарками Telegram${state.openedCount > 0 ? ` · Открыто: ${state.openedCount}` : ''}
+          ${sf(
+            'Официальные наборы с реальными подарками Telegram',
+            'Тематические игровые наборы · Виртуальная коллекция'
+          )}${state.openedCount > 0 ? ` · Открыто: ${state.openedCount}` : ''}
         </p>
       </div>
     </div>
@@ -464,19 +551,19 @@ function renderCommunityCasesTab() {
       <div>
         <h2 class="section-title" style="display:flex;align-items:center;gap:9px">
           ${icon('sparkles', 20, '#fbbf24')}
-          Авторские кейсы (${customCases.length})
+          ${sf(`Авторские кейсы (${customCases.length})`, `Авторские наборы (${customCases.length})`)}
         </h2>
         <p class="section-sub">
           ${
             state.serverCommunitySync
-              ? 'Общая витрина: все созданные кейсы сразу видны другим игрокам'
-              : 'Твои авторские кейсы (на статическом хостинге без облачной БД сохраняются в этом браузере)'
+              ? sf('Общая витрина: все созданные кейсы сразу видны другим игрокам', 'Общая витрина: все наборы видны участникам')
+              : sf('Твои авторские кейсы (на статическом хостинге без облачной БД сохраняются в этом браузере)', 'Твои авторские наборы (локально в этом браузере)')
           }
         </p>
       </div>
       <button class="btn-primary" data-action="open-case-builder">
         ${icon('plus', 16, '#fff')}
-        Создать кейс
+        ${sf('Создать кейс', 'Собрать набор')}
       </button>
     </div>
 
@@ -625,7 +712,7 @@ function renderDatabaseCards(list) {
         <div class="gift-tile" ${clickableAttr}>
           <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${gift.isModel ? 'Модель' : rCfg.label}</span>
           ${giftImgTag(gift, '', 'width:76px;height:76px')}
-          <div class="gift-tile-name" style="font-size:13px">${esc(gift.name)}</div>
+          <div class="gift-tile-name" style="font-size:13px">${esc(ytSafeGiftName(gift.name))}</div>
           <div class="gift-tile-price" style="font-size:13px">${fmtPrice(gift.tonPrice)}</div>
           <div class="gift-tile-meta">${metaLabel}</div>
         </div>
@@ -649,12 +736,12 @@ function renderInventoryTab() {
             Мой инвентарь (${state.inventory.length})
           </h2>
           <p class="section-sub">
-            Управляй выбитыми Telegram-подарками или отправляй их в Апгрейд
+            ${sf('Управляй выбитыми Telegram-подарками или отправляй их в Апгрейд', 'Управляй коллекцией предметов или отправляй их в Крафт')}
           </p>
         </div>
         ${
           state.inventory.length > 0
-            ? `<button class="btn-secondary" data-action="sell-all">${icon('trash2', 15, '#4ade80')}Продать всё за ${fmtBalance(totalValue)}</button>`
+            ? `<button class="btn-secondary" data-action="sell-all">${icon('trash2', 15, '#4ade80')}${sf('Продать всё за', 'Обменять всё за')} ${fmtBalance(totalValue)}</button>`
             : ''
         }
       </div>
@@ -671,12 +758,12 @@ function renderInventoryTab() {
             bestItem
               ? `<div class="inv-stat-pill">
                   ${icon('sparkles', 16, '#f59e0b')}
-                  <span>Топ-дроп: <strong style="color:#fbbf24">${esc(bestItem.gift.name)} (${fmtPrice(bestItem.gift.tonPrice)})</strong></span>
+                  <span>${sf('Топ-дроп', 'Лучший предмет')}: <strong style="color:#fbbf24">${esc(ytSafeGiftName(bestItem.gift.name))} (${fmtPrice(bestItem.gift.tonPrice)})</strong></span>
                 </div>`
               : ''
           }
           <button class="btn-secondary" data-tab="upgrade" style="padding:9px 14px;font-size:12.5px">
-            ${icon('arrowUpRight', 15, '#4ade80')}В Апгрейд
+            ${icon('arrowUpRight', 15, '#4ade80')}${sf('В Апгрейд', 'В Крафт')}
           </button>
         </div>
       `
@@ -689,8 +776,8 @@ function renderInventoryTab() {
         <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:20px;padding:44px;text-align:center">
           <div style="margin-bottom:10px">${icon('sparkles', 36, '#38bdf8')}</div>
           <h3 style="font-size:19px;font-weight:700;margin-bottom:6px">Пока пусто</h3>
-          <p style="font-size:13px;color:#94a3b8;margin-bottom:18px">Открой бесплатный приветственный кейс или крути любые стартовые кейсы!</p>
-          <button class="btn-primary" data-tab="cases">Открыть кейсы</button>
+          <p style="font-size:13px;color:#94a3b8;margin-bottom:18px">${sf('Открой бесплатный приветственный кейс или крути любые стартовые кейсы!', 'Открой стартовый набор, чтобы собрать первые предметы в коллекцию!')}</p>
+          <button class="btn-primary" data-tab="cases">${sf('Открыть кейсы', 'Перейти к наборам')}</button>
         </div>
       `
           : `
@@ -702,11 +789,11 @@ function renderInventoryTab() {
                 <div class="gift-tile" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg};padding:14px">
                   <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
                   ${giftImgTag(entry.gift, '', 'width:74px;height:74px')}
-                  <div class="gift-tile-name">${esc(entry.gift.name)}</div>
+                  <div class="gift-tile-name">${esc(ytSafeGiftName(entry.gift.name))}</div>
                   <div class="gift-tile-price">${fmtPrice(entry.gift.tonPrice)}</div>
-                  <div class="gift-tile-meta">Из: ${esc(entry.source)}</div>
+                  <div class="gift-tile-meta">Из: ${esc(ytSafeGiftName(entry.source))}</div>
                   <button class="btn-secondary" data-action="sell-item" data-uid="${esc(entry.uid)}" style="width:100%;justify-content:center;padding:7px 10px;font-size:12px;margin-top:4px">
-                    ${icon('coins', 13, '#4ade80')}Продать
+                    ${icon('coins', 13, '#4ade80')}${sf('Продать', 'Обменять')}
                   </button>
                 </div>
               `;
@@ -815,7 +902,7 @@ function renderUpgradeTargetCards(targetCandidates, effectiveBet, targetGift) {
         <button class="gift-tile upgrade-tile ${active ? 'is-selected-target' : ''}" data-action="select-upg-target" data-gift-id="${esc(gift.id)}" style="--tile-border:${rCfg.border}">
           <span class="upgrade-target-chance">${calcUpgradeChance(effectiveBet, gift.tonPrice)}%</span>
           ${giftImgTag(gift)}
-          <div class="gift-tile-name">${esc(gift.name)}</div>
+          <div class="gift-tile-name">${esc(ytSafeGiftName(gift.name))}</div>
           <div class="gift-tile-price">${fmtPrice(gift.tonPrice)}</div>
         </button>
       `;
@@ -852,9 +939,9 @@ function renderUpgradeTab() {
       <section class="upg-bench">
         <div class="upg-bench-head">
           <div class="upg-bench-title-group">
-            <h2 class="upg-bench-title">Апгрейд</h2>
+            <h2 class="upg-bench-title">${sf('Апгрейд', 'Крафт коллекции')}</h2>
             <span class="upg-bench-meta">
-              Ставка <strong>${fmtPrice(effectiveBet)}</strong>
+              ${sf('Ставка', 'Предмет')} <strong>${fmtPrice(effectiveBet)}</strong>
               ${targetGift ? `→ Цель <strong>${fmtPrice(targetGift.tonPrice)}</strong>` : ''}
             </span>
           </div>
@@ -874,7 +961,7 @@ function renderUpgradeTab() {
         <div class="upg-duel-grid">
           <div id="upgrade-slot-source" class="upg-slot is-source" data-action="set-upg-mob-tab" data-panel="source" style="--slot-accent:${srcCfg.color}">
             <div class="upg-slot-head">
-              <span class="upg-slot-kicker">Отдаёшь</span>
+              <span class="upg-slot-kicker">${sf('Отдаёшь', 'Исходный')}</span>
               <span class="upg-slot-price">
                 ${fmtPrice(sourceItem.gift.tonPrice)}
                 <span id="upgrade-src-boost" class="upg-boost-tag" style="display:${addedTon > 0 ? 'inline-flex' : 'none'}">${addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : ''}</span>
@@ -884,7 +971,7 @@ function renderUpgradeTab() {
               ${giftImgTag(sourceItem.gift, 'upg-slot-img')}
             </div>
             <div class="upg-slot-foot">
-              <div class="upg-slot-name" title="${esc(sourceItem.gift.name)}">${esc(sourceItem.gift.name)}</div>
+              <div class="upg-slot-name" title="${esc(ytSafeGiftName(sourceItem.gift.name))}">${esc(ytSafeGiftName(sourceItem.gift.name))}</div>
               <div class="upg-slot-rarity">${esc(srcCfg.label)}</div>
             </div>
           </div>
@@ -912,7 +999,7 @@ function renderUpgradeTab() {
               </g>
             </svg>
             <div class="upg-dial-center">
-              <span class="upg-dial-kicker">Шанс</span>
+              <span class="upg-dial-kicker">${sf('Шанс', 'Удача')}</span>
               <strong id="upgrade-pct-label" class="upg-dial-pct">${winChance}%</strong>
               ${sourceItem && targetGift ? `<span id="upgrade-mult-label" class="upg-dial-mult">x${multVal}</span>` : ''}
             </div>
@@ -920,14 +1007,14 @@ function renderUpgradeTab() {
 
           <div id="upgrade-slot-target" class="upg-slot is-target" data-action="set-upg-mob-tab" data-panel="target" style="--slot-accent:${tgtCfg.color}">
             <div class="upg-slot-head">
-              <span class="upg-slot-kicker">Получаешь</span>
+              <span class="upg-slot-kicker">${sf('Получаешь', 'Новый')}</span>
               ${targetGift ? `<span id="upgrade-profit-delta" class="upg-profit-tag">+${fmtPrice(profitTon)}</span>` : ''}
             </div>
             <div class="upg-pedestal">
               ${targetGift ? giftImgTag(targetGift, 'upg-slot-img') : `<div class="upg-slot-placeholder">—</div>`}
             </div>
             <div class="upg-slot-foot">
-              <div class="upg-slot-name" title="${esc(targetGift ? targetGift.name : 'Макс. уровень')}">${esc(targetGift ? targetGift.name : 'Нет целей выше')}</div>
+              <div class="upg-slot-name" title="${esc(targetGift ? ytSafeGiftName(targetGift.name) : 'Макс. уровень')}">${esc(targetGift ? ytSafeGiftName(targetGift.name) : 'Нет целей выше')}</div>
               <div class="upg-slot-foot-row">
                 <span class="upg-slot-rarity">${targetGift ? esc(tgtCfg.label) : 'Топ'}</span>
                 ${targetGift ? `<span class="upg-target-price">${fmtPrice(targetGift.tonPrice)}</span>` : ''}
@@ -1000,7 +1087,7 @@ function renderUpgradeTab() {
                 ? `<button id="upgrade-skip-btn" class="btn-upgrade-skip is-full" data-action="skip-upgrade-spin">${icon('skipForward', 16)}<span>Пропустить анимацию</span></button>`
                 : `
                   <button class="btn-upgrade-go" data-action="run-upgrade" ${!sourceItem || !targetGift ? 'disabled' : ''}>
-                    ${icon('arrowUpRight', 17, '#052e16')}<span>${state.upgradeFast ? 'Быстрый апгрейд' : 'Апгрейднуть'} · <span id="upgrade-cta-pct">${winChance}%</span></span>
+                    ${icon('arrowUpRight', 17, '#052e16')}<span>${state.upgradeFast ? sf('Быстрый апгрейд', 'Быстрый крафт') : sf('Апгрейднуть', 'Скрафтить')} · <span id="upgrade-cta-pct">${winChance}%</span></span>
                   </button>
                 `
             }
@@ -1039,7 +1126,7 @@ function renderUpgradeTab() {
                 return `
                   <button class="gift-tile upgrade-tile ${active ? 'is-selected-source' : ''}" data-action="select-upg-source" data-uid="${esc(entry.uid)}" style="--tile-border:${rCfg.border}">
                     ${giftImgTag(entry.gift)}
-                    <div class="gift-tile-name">${esc(entry.gift.name)}</div>
+                    <div class="gift-tile-name">${esc(ytSafeGiftName(entry.gift.name))}</div>
                     <div class="gift-tile-price">${fmtPrice(entry.gift.tonPrice)}</div>
                   </button>
                 `;
@@ -1086,19 +1173,44 @@ function renderTrackSellPill(entry) {
   if (!entry) return '';
   const isSold = Boolean(state.soldWonUids[entry.uid]);
   if (isSold) {
-    return `<span class="track-sold-badge">${icon('check', 13, '#4ade80')}Продано</span>`;
+    return `<span class="track-sold-badge">${icon('check', 13, '#4ade80')}${sf('Продано', 'Обменено')}</span>`;
   }
-  return `<button class="track-sell-btn" data-action="sell-won-one" data-uid="${esc(entry.uid)}">${icon('coins', 14, '#4ade80')}Продать ${fmtPrice(entry.gift.tonPrice, { signed: true })}</button>`;
+  return `<button class="track-sell-btn" data-action="sell-won-one" data-uid="${esc(entry.uid)}">${icon('coins', 14, '#4ade80')}${sf('Продать', 'Обменять')} ${fmtPrice(entry.gift.tonPrice, { signed: true })}</button>`;
+}
+
+function buildCaseSpinActionsHtml(caseData, count, totalCost, cooldownLeft) {
+  if (state.spinning) {
+    return `<button id="case-skip-btn" class="btn-upgrade-skip case-skip-btn" data-action="skip-case-spin">${icon('skipForward', 16)}<span>Пропустить анимацию</span></button>`;
+  }
+  const canAfford = caseData.priceTon === 0 ? cooldownLeft <= 0 : state.balance >= totalCost;
+  const spinBtnLabel =
+    caseData.priceTon === 0
+      ? cooldownLeft > 0
+        ? `${icon('clock', 17, '#fff')}Бесплатно через ${cooldownLeft}с`
+        : `${icon('sparkles', 17, '#fff')}${sf('Открыть БЕСПЛАТНО', 'Распаковать БЕСПЛАТНО')}`
+      : !canAfford
+        ? `Недостаточно (${fmtPrice(totalCost)})`
+        : `${icon('sparkles', 17, '#fff')}${sf('Открыть', 'Распаковать')} ${count > 1 ? `x${count} ` : ''}за ${fmtPrice(totalCost)}`;
+  return `
+    ${
+      caseData.priceTon > 0 && state.balance < totalCost
+        ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">${sf('+ Бесплатный деп', '+ Бонус-очки')}</button>`
+        : ''
+    }
+    <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${caseData.priceTon === 0 && cooldownLeft > 0 ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${caseData.priceTon === 0 && cooldownLeft > 0 ? '0.65' : '1'}">
+      ${spinBtnLabel}
+    </button>
+  `;
 }
 
 function renderCaseModal() {
-  const caseData = findCaseById(state.activeCaseId);
-  if (!caseData) return '';
+  const rawCaseData = findCaseById(state.activeCaseId);
+  if (!rawCaseData) return '';
+  const caseData = ytSafeCaseView(rawCaseData);
 
   const count = caseData.priceTon === 0 ? 1 : state.openCount;
   const totalCost = Number((caseData.priceTon * count).toFixed(2));
   const cooldownLeft = caseData.priceTon === 0 ? getCooldownLeft() : 0;
-  const canAfford = caseData.priceTon === 0 ? cooldownLeft <= 0 : state.balance >= totalCost;
   const sortedContents = [...caseData.items].sort((a, b) => b.gift.tonPrice - a.gift.tonPrice);
 
   const idleReel = Array.from({ length: 18 }, (_, i) => caseData.items[i % caseData.items.length].gift);
@@ -1110,16 +1222,6 @@ function renderCaseModal() {
     state.lastTrackOffsets && state.lastTrackOffsets.length === count
       ? state.lastTrackOffsets
       : Array.from({ length: count }, (_, idx) => STEP * (1.2 + idx * 0.35));
-
-  const spinBtnLabel = state.spinning
-    ? `${icon('rotateCw', 17, '#fff')}Крутим ${count > 1 ? `x${count}...` : 'рулетку...'}`
-    : caseData.priceTon === 0
-      ? cooldownLeft > 0
-        ? `${icon('clock', 17, '#fff')}Бесплатно через ${cooldownLeft}с`
-        : `${icon('sparkles', 17, '#fff')}Открыть БЕСПЛАТНО`
-      : !canAfford
-        ? `Недостаточно (${fmtPrice(totalCost)})`
-        : `${icon('sparkles', 17, '#fff')}Открыть ${count > 1 ? `x${count} ` : ''}за ${fmtPrice(totalCost)}`;
 
   return `
     <div class="modal-backdrop" data-action="close-case-backdrop">
@@ -1198,20 +1300,7 @@ function renderCaseModal() {
           </div>
 
           <div id="spin-actions-wrap" style="display:flex;align-items:center;gap:10px">
-            ${
-              state.spinning
-                ? `<button id="case-skip-btn" class="btn-upgrade-skip case-skip-btn" data-action="skip-case-spin">${icon('skipForward', 16)}<span>Пропустить анимацию</span></button>`
-                : `
-                  ${
-                    caseData.priceTon > 0 && state.balance < totalCost
-                      ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
-                      : ''
-                  }
-                  <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${caseData.priceTon === 0 && cooldownLeft > 0 ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${caseData.priceTon === 0 && cooldownLeft > 0 ? '0.65' : '1'}">
-                    ${spinBtnLabel}
-                  </button>
-                `
-            }
+            ${buildCaseSpinActionsHtml(caseData, count, totalCost, cooldownLeft)}
           </div>
         </div>
 
@@ -1221,7 +1310,7 @@ function renderCaseModal() {
 
         <div>
           <div style="font-size:14px;font-weight:700;margin-bottom:12px;color:#cbd5e1">
-            Содержимое кейса (${sortedContents.length} подарков и реальные шансы):
+            ${sf('Содержимое кейса', 'Состав набора')} (${sortedContents.length} подарков и ${sf('реальные шансы', 'шансы выпадения')}):
           </div>
           <div class="contents-grid">
             ${sortedContents
@@ -1231,7 +1320,7 @@ function renderCaseModal() {
                   <div class="gift-tile" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg}">
                     <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
                     ${giftImgTag(gift, '', '', true)}
-                    <div class="gift-tile-name">${esc(gift.name)}</div>
+                    <div class="gift-tile-name">${esc(ytSafeGiftName(gift.name))}</div>
                     <div class="gift-tile-price">${fmtPrice(gift.tonPrice)}</div>
                     <div class="gift-tile-meta" style="color:#4ade80;font-weight:700">Шанс ${getItemChance(caseData, weight)}%</div>
                   </div>
@@ -1252,7 +1341,7 @@ function renderRouletteCard(gift, extraClass = '') {
       <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
       ${giftImgTag(gift, '', '', true)}
       <div style="width:100%">
-        <div class="roulette-card-name">${esc(gift.name)}</div>
+        <div class="roulette-card-name">${esc(ytSafeGiftName(gift.name))}</div>
         <div class="roulette-card-price">${fmtPrice(gift.tonPrice)}</div>
       </div>
     </div>
@@ -1274,23 +1363,23 @@ function renderWinBanner() {
           <div>
             <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:${rCfg.color};display:flex;align-items:center;gap:5px">
               ${icon('sparkles', 13, rCfg.color)}
-              Дроп: ${rCfg.label}
+              ${sf('Дроп', 'Предмет')}: ${rCfg.label}
             </div>
-            <div style="font-size:21px;font-weight:800;margin-top:2px">${esc(g.name)}</div>
+            <div style="font-size:21px;font-weight:800;margin-top:2px">${esc(ytSafeGiftName(g.name))}</div>
             <div style="font-size:13px;color:#cbd5e1;margin-top:3px">
-              Цена: <strong style="color:#38bdf8">${fmtPrice(g.tonPrice)}</strong>${g.isModel ? ` · Модель (${g.modelRarity}% редкость)` : ` · Ориг. ${g.stars} ★`}
+              ${sf('Цена', 'Очки')}: <strong style="color:#38bdf8">${fmtPrice(g.tonPrice)}</strong>${g.isModel ? ` · Модель (${g.modelRarity}% редкость)` : state.streamerMode ? '' : ` · Ориг. ${g.stars} ★`}
             </div>
           </div>
         </div>
         <div class="win-actions">
           ${
             !isSold
-              ? `<button class="btn-secondary" data-action="sell-won-one" data-uid="${esc(entry.uid)}">${icon('coins', 16, '#4ade80')}Продать за ${fmtPrice(g.tonPrice, { signed: true })}</button>`
-              : `<span style="font-size:13px;color:#4ade80;font-weight:700;padding:0 10px">Продано за ${fmtPrice(g.tonPrice, { signed: true })}</span>`
+              ? `<button class="btn-secondary" data-action="sell-won-one" data-uid="${esc(entry.uid)}">${icon('coins', 16, '#4ade80')}${sf('Продать за', 'Обменять за')} ${fmtPrice(g.tonPrice, { signed: true })}</button>`
+              : `<span style="font-size:13px;color:#4ade80;font-weight:700;padding:0 10px">${sf('Продано за', 'Обменено за')} ${fmtPrice(g.tonPrice, { signed: true })}</span>`
           }
           <span style="font-size:12px;color:#94a3b8;display:inline-flex;align-items:center;gap:5px">
             ${icon('package', 15, '#38bdf8')}
-            ${isSold ? 'Баланс пополнен' : 'Добавлено в инвентарь'}
+            ${isSold ? sf('Баланс пополнен', 'Очки зачислены') : 'Добавлено в инвентарь'}
           </span>
         </div>
       </div>
@@ -1307,17 +1396,17 @@ function renderWinBanner() {
         <div>
           <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#38bdf8;display:flex;align-items:center;gap:6px">
             ${icon('sparkles', 14, '#38bdf8')}
-            Открыто кейсов: x${state.wonEntries.length}
+            ${sf('Открыто кейсов', 'Распаковано наборов')}: x${state.wonEntries.length}
           </div>
           <div style="font-size:18px;font-weight:800;margin-top:2px">
-            Общий дроп: <span style="color:#4ade80">${fmtBalance(totalDropVal)}</span>
+            ${sf('Общий дроп', 'Итого в очках')}: <span style="color:#4ade80">${fmtBalance(totalDropVal)}</span>
           </div>
         </div>
         <div class="win-actions">
           ${
             unsold.length > 0
-              ? `<button class="btn-secondary" data-action="sell-won-all">${icon('coins', 16, '#4ade80')}Продать все за ${fmtPrice(unsoldVal, { fixed2: state.currency !== 'stars', signed: true })}</button>`
-              : `<span style="font-size:13px;color:#4ade80;font-weight:700">Все дропы проданы!</span>`
+              ? `<button class="btn-secondary" data-action="sell-won-all">${icon('coins', 16, '#4ade80')}${sf('Продать все за', 'Обменять всё за')} ${fmtPrice(unsoldVal, { fixed2: state.streamerMode || state.currency !== 'stars', signed: true })}</button>`
+              : `<span style="font-size:13px;color:#4ade80;font-weight:700">${sf('Все дропы проданы!', 'Все предметы обменены!')}</span>`
           }
         </div>
       </div>
@@ -1332,12 +1421,12 @@ function renderWinBanner() {
               <div class="gift-tile" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg};padding:10px">
                 <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${rCfg.label}</span>
                 ${giftImgTag(g, '', 'width:56px;height:56px')}
-                <div class="gift-tile-name">${esc(g.name)}</div>
+                <div class="gift-tile-name">${esc(ytSafeGiftName(g.name))}</div>
                 <div class="gift-tile-price">${fmtPrice(g.tonPrice)}</div>
                 ${
                   !isSold
-                    ? `<button class="btn-secondary" data-action="sell-won-one" data-uid="${esc(entry.uid)}" style="width:100%;justify-content:center;padding:5px 8px;font-size:11px;margin-top:4px">${icon('coins', 12, '#4ade80')}Продать</button>`
-                    : `<span style="font-size:11px;color:#4ade80;font-weight:700;margin-top:4px">Продано</span>`
+                    ? `<button class="btn-secondary" data-action="sell-won-one" data-uid="${esc(entry.uid)}" style="width:100%;justify-content:center;padding:5px 8px;font-size:11px;margin-top:4px">${icon('coins', 12, '#4ade80')}${sf('Продать', 'Обменять')}</button>`
+                    : `<span style="font-size:11px;color:#4ade80;font-weight:700;margin-top:4px">${sf('Продано', 'Обменено')}</span>`
                 }
               </div>
             `;
@@ -1364,10 +1453,10 @@ function renderDepositModal() {
           <div>
             <h2 style="font-size:20px;font-weight:700;display:flex;align-items:center;gap:8px">
               ${icon('sparkles', 20, '#4ade80')}
-              Бесплатный депозит
+              ${sf('Бесплатный депозит', 'Бесплатные демо-очки')}
             </h2>
             <p style="font-size:12px;color:#94a3b8;margin-top:3px">
-              Без реальных денег — пополняй виртуальный баланс бесплатно в любой момент
+              ${sf('Без реальных денег — пополняй виртуальный баланс бесплатно в любой момент', 'Виртуальные очки для коллекции — реальные деньги и вывод отсутствуют')}
             </p>
           </div>
           <button class="close-btn" data-action="close-deposit" aria-label="Закрыть">${icon('x', 18)}</button>
@@ -1397,10 +1486,10 @@ function renderDepositModal() {
         <div style="border-top:1px solid rgba(148,163,184,0.14);padding-top:14px">
           <div style="font-size:12px;font-weight:600;color:#cbd5e1;display:flex;align-items:center;gap:6px">
             ${icon('gift', 14, '#f59e0b')}
-            Промокод (рабочие: <code style="color:#fbbf24">TNGIFTS</code>, <code style="color:#fbbf24">PEPE</code>, <code style="color:#fbbf24">GAZYAVA</code>)
+            ${sf('Промокод', 'Бонус-код')} (рабочие: <code style="color:#fbbf24">TNGIFTS</code>, <code style="color:#fbbf24">PEPE</code>, <code style="color:#fbbf24">GAZYAVA</code>)
           </div>
           <form id="promo-form" class="promo-row">
-            <input id="promo-input" type="text" placeholder="Введи промокод..." />
+            <input id="promo-input" type="text" placeholder="${sf('Введи промокод...', 'Введи бонус-код...')}" />
             <button type="submit" class="btn-primary" style="padding:9px 16px">Активировать</button>
           </form>
           ${
@@ -1445,7 +1534,7 @@ function renderModelsModal() {
                 <div class="gift-tile" style="--tile-border:${rCfg.border};--tile-bg:${rCfg.bg};padding:12px 10px">
                   <span class="rarity-pill" style="background:${rCfg.glow};color:${rCfg.color}">${m.rarityPct}%</span>
                   <img src="${esc(imgUrl)}" alt="${esc(m.name)}" style="width:68px;height:68px" loading="lazy" onerror="if(!this.dataset.fb&&'${esc(baseGift?.image || '')}'){this.dataset.fb='1';this.src='${esc(baseGift?.image || '')}';}" />
-                  <div class="gift-tile-name">${esc(m.name)}</div>
+                  <div class="gift-tile-name">${esc(ytSafeGiftName(m.name))}</div>
                   <div class="gift-tile-price">${fmtPrice(m.tonPrice)}</div>
                   <div class="gift-tile-meta">Шанс модели ${m.rarityPct}%</div>
                 </div>
@@ -1686,8 +1775,13 @@ function renderApp() {
 
   root.innerHTML = `
     <div class="app-shell">
+      ${
+        state.streamerMode
+          ? `<div class="streamer-yt-strip">${icon('shield', 14, '#4ade80')}<span>YOUTUBE SAFE · Виртуальная игра без реальных денег, ставок и вывода · Демо-очки PTS</span></div>`
+          : ''
+      }
       <div class="live-feed-bar">
-        <div class="live-badge"><span class="live-dot"></span>Live дропы</div>
+        <div class="live-badge"><span class="live-dot"></span>${sf('Live дропы', 'Коллекция')}</div>
         <div class="live-strip" id="live-strip">${renderLiveChips()}</div>
       </div>
 
@@ -1696,20 +1790,20 @@ function renderApp() {
           <div class="brand" data-tab="cases">
             <div class="brand-icon">${icon('gift', 18, '#fff')}</div>
             <div class="brand-text">
-              <div class="brand-title">TNgifts<span class="brand-demo-tag">FREE</span></div>
+              <div class="brand-title">TNgifts<span class="brand-demo-tag">${state.streamerMode ? 'YT SAFE' : 'FREE'}</span></div>
             </div>
           </div>
 
           <nav class="nav-tabs desktop-nav">
             <button class="nav-tab ${state.tab === 'cases' ? 'active' : ''}" data-tab="cases">
-              ${icon('flame', 15)}Кейсы
+              ${icon('flame', 15)}${sf('Кейсы', 'Наборы')}
             </button>
             <button class="nav-tab ${state.tab === 'community' ? 'active' : ''}" data-tab="community">
               ${icon('sparkles', 15)}Авторские
               ${state.customCases.length > 0 ? `<span class="tab-count">${state.customCases.length}</span>` : ''}
             </button>
             <button class="nav-tab ${state.tab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">
-              ${icon('arrowUpRight', 15)}Апгрейд
+              ${icon('arrowUpRight', 15)}${sf('Апгрейд', 'Крафт')}
             </button>
             <button class="nav-tab ${state.tab === 'database' ? 'active' : ''}" data-tab="database" title="База: ${giftsCount} подарков и моделей">
               ${icon('database', 15)}База
@@ -1721,21 +1815,36 @@ function renderApp() {
           </nav>
 
           <div class="header-actions">
-            <div class="currency-toggle" title="Переключить валюту отображения (TON / Звёзды ★ / GRAM)">
-              <button class="currency-btn ${state.currency === 'ton' ? 'active-ton' : ''}" data-action="set-currency" data-currency="ton">TON</button>
-              <button class="currency-btn ${state.currency === 'stars' ? 'active-stars' : ''}" data-action="set-currency" data-currency="stars">★</button>
-              <button class="currency-btn ${state.currency === 'gram' ? 'active-gram' : ''}" data-action="set-currency" data-currency="gram">GRAM</button>
-            </div>
+            ${
+              state.streamerMode
+                ? `<span class="streamer-safe-pill" title="Включён безопасный режим для стримов и YouTube">DEMO PTS</span>`
+                : `
+                  <div class="currency-toggle" title="Переключить валюту отображения (TON / Звёзды ★ / GRAM)">
+                    <button class="currency-btn ${state.currency === 'ton' ? 'active-ton' : ''}" data-action="set-currency" data-currency="ton">TON</button>
+                    <button class="currency-btn ${state.currency === 'stars' ? 'active-stars' : ''}" data-action="set-currency" data-currency="stars">★</button>
+                    <button class="currency-btn ${state.currency === 'gram' ? 'active-gram' : ''}" data-action="set-currency" data-currency="gram">GRAM</button>
+                  </div>
+                `
+            }
+            <button
+              id="streamer-mode-btn"
+              class="streamer-btn ${state.streamerMode ? 'active' : ''}"
+              data-action="toggle-streamer"
+              title="Стример-мод (YouTube Safe): скрывает крипто-цены, ставки, казино-лексику и нецензурные названия"
+            >
+              ${icon('shield', 15, state.streamerMode ? '#4ade80' : 'currentColor')}
+              <span class="streamer-btn-label">Стример</span>
+            </button>
             <button class="icon-btn" data-action="toggle-sound" title="${state.soundOn ? 'Выключить звук' : 'Включить звук'}">
               ${icon(state.soundOn ? 'volume2' : 'volumeX', 16)}
             </button>
             <div class="balance-widget">
               <div class="balance-value">
-                <span class="ton-gem ${state.currency === 'stars' ? 'is-stars' : state.currency === 'gram' ? 'is-gram' : ''}">${state.currency === 'stars' ? '★' : state.currency === 'gram' ? 'G' : 'T'}</span>
+                <span class="ton-gem ${state.streamerMode ? 'is-gram' : state.currency === 'stars' ? 'is-stars' : state.currency === 'gram' ? 'is-gram' : ''}">${state.streamerMode ? 'P' : state.currency === 'stars' ? '★' : state.currency === 'gram' ? 'G' : 'T'}</span>
                 <span id="header-balance">${fmtBalance(state.balance)}</span>
               </div>
               <button class="free-dep-btn" data-action="open-deposit">
-                ${icon('plus', 14, '#052e16')}<span class="dep-text-desktop">Депозит</span><span class="dep-text-mobile">Деп</span>
+                ${icon('plus', 14, '#052e16')}<span class="dep-text-desktop">${sf('Депозит', 'Бонус')}</span><span class="dep-text-mobile">${sf('Деп', 'Бонус')}</span>
               </button>
             </div>
           </div>
@@ -1745,13 +1854,13 @@ function renderApp() {
       <main class="main-content">${tabHtml}</main>
 
       <footer class="footer-bar">
-        TNgifts · Виртуальный симулятор кейсов Telegram Gifts (без реальных денег) · База: ${giftsCount} подарков и ${getTotalModelsCount().toLocaleString('ru-RU')} моделей
+        TNgifts · ${sf('Виртуальный симулятор кейсов Telegram Gifts (без реальных денег)', 'Безопасный коллекционный симулятор Telegram Gifts · Без реальных денег и вывода (YouTube Safe)')} · База: ${giftsCount} подарков и ${getTotalModelsCount().toLocaleString('ru-RU')} моделей
       </footer>
 
       <nav class="mobile-bottom-nav" aria-label="Мобильная навигация">
         <button class="mob-tab ${state.tab === 'cases' ? 'active' : ''}" data-tab="cases">
           ${icon('flame', 19)}
-          <span>Кейсы</span>
+          <span>${sf('Кейсы', 'Наборы')}</span>
         </button>
         <button class="mob-tab ${state.tab === 'community' ? 'active' : ''}" data-tab="community">
           ${icon('sparkles', 19)}
@@ -1760,7 +1869,7 @@ function renderApp() {
         </button>
         <button class="mob-tab ${state.tab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">
           ${icon('arrowUpRight', 19)}
-          <span>Апгрейд</span>
+          <span>${sf('Апгрейд', 'Крафт')}</span>
         </button>
         <button class="mob-tab ${state.tab === 'database' ? 'active' : ''}" data-tab="database">
           ${icon('database', 19)}
@@ -2230,25 +2339,7 @@ function startCaseSpin() {
     const currentActionsWrap = document.getElementById('spin-actions-wrap');
     if (currentActionsWrap) {
       const nextCooldown = caseData.priceTon === 0 ? getCooldownLeft() : 0;
-      const nextCanAfford = caseData.priceTon === 0 ? nextCooldown <= 0 : state.balance >= totalCost;
-      const nextLabel =
-        caseData.priceTon === 0
-          ? nextCooldown > 0
-            ? `${icon('clock', 17, '#fff')}Бесплатно через ${nextCooldown}с`
-            : `${icon('sparkles', 17, '#fff')}Открыть БЕСПЛАТНО`
-          : !nextCanAfford
-            ? `Недостаточно (${fmtPrice(totalCost)})`
-            : `${icon('sparkles', 17, '#fff')}Открыть ${count > 1 ? `x${count} ` : ''}за ${fmtPrice(totalCost)}`;
-      currentActionsWrap.innerHTML = `
-        ${
-          caseData.priceTon > 0 && state.balance < totalCost
-            ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
-            : ''
-        }
-        <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${caseData.priceTon === 0 && nextCooldown > 0 ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${caseData.priceTon === 0 && nextCooldown > 0 ? '0.65' : '1'}">
-          ${nextLabel}
-        </button>
-      `;
+      currentActionsWrap.innerHTML = buildCaseSpinActionsHtml(caseData, count, totalCost, nextCooldown);
     }
     updateHeaderBalance();
     syncInventoryNavBadges();
@@ -2390,13 +2481,13 @@ function runUpgradeSpin() {
       addLiveDrop('@you (Upgrade)', targetGift);
       state.upgradeResult = {
         ok: true,
-        text: `Успешный апгрейд! Получен ${targetGift.name} (${fmtPrice(targetGift.tonPrice)})`,
+        text: `${sf('Успешный апгрейд! Получен', 'Успешный крафт! Получен')} ${ytSafeGiftName(targetGift.name)} (${fmtPrice(targetGift.tonPrice)})`,
       };
     } else {
       sound.upgradeFail();
       state.upgradeResult = {
         ok: false,
-        text: `Не повезло (${roll.toFixed(1)}% при шансе ${winChance}%). Попробуй ещё!`,
+        text: `${sf('Не повезло', 'Не получилось')} (${roll.toFixed(1)}% при ${sf('шансе', 'удаче')} ${winChance}%). Попробуй ещё!`,
       };
     }
     saveState();
@@ -2502,25 +2593,7 @@ function syncOpenCaseAfterSell() {
     const count = caseData.priceTon === 0 ? 1 : state.openCount;
     const totalCost = Number((caseData.priceTon * count).toFixed(2));
     const cooldownLeft = caseData.priceTon === 0 ? getCooldownLeft() : 0;
-    const canAfford = caseData.priceTon === 0 ? cooldownLeft <= 0 : state.balance >= totalCost;
-    const spinBtnLabel =
-      caseData.priceTon === 0
-        ? cooldownLeft > 0
-          ? `${icon('clock', 17, '#fff')}Бесплатно через ${cooldownLeft}с`
-          : `${icon('sparkles', 17, '#fff')}Открыть БЕСПЛАТНО`
-        : !canAfford
-          ? `Недостаточно (${fmtPrice(totalCost)})`
-          : `${icon('sparkles', 17, '#fff')}Открыть ${count > 1 ? `x${count} ` : ''}за ${fmtPrice(totalCost)}`;
-    actionsWrap.innerHTML = `
-      ${
-        caseData.priceTon > 0 && state.balance < totalCost
-          ? `<button class="free-dep-btn" data-action="open-deposit-from-case" style="padding:11px 16px;font-size:13px">+ Бесплатный деп</button>`
-          : ''
-      }
-      <button id="spin-case-btn" class="btn-primary" data-action="spin-case" ${caseData.priceTon === 0 && cooldownLeft > 0 ? 'disabled' : ''} style="padding:12px 26px;font-size:15px;opacity:${caseData.priceTon === 0 && cooldownLeft > 0 ? '0.65' : '1'}">
-        ${spinBtnLabel}
-      </button>
-    `;
+    actionsWrap.innerHTML = buildCaseSpinActionsHtml(caseData, count, totalCost, cooldownLeft);
   }
 }
 
@@ -2594,7 +2667,7 @@ document.addEventListener('click', (e) => {
     saveState();
     sound.coin();
     syncOpenCaseAfterSell();
-    showToast(`Продано: ${entry.gift.name} (${fmtPrice(entry.gift.tonPrice, { signed: true })})`);
+    showToast(`${sf('Продано', 'Обменено')}: ${ytSafeGiftName(entry.gift.name)} (${fmtPrice(entry.gift.tonPrice, { signed: true })})`);
   } else if (action === 'sell-won-all') {
     const unsold = state.wonEntries.filter((x) => !state.soldWonUids[x.uid]);
     if (!unsold.length) return;
@@ -2608,7 +2681,7 @@ document.addEventListener('click', (e) => {
     saveState();
     sound.coin();
     syncOpenCaseAfterSell();
-    showToast(`Продано ${unsold.length} подарков за ${fmtPrice(sum, { fixed2: state.currency !== 'stars', signed: true })}`);
+    showToast(`${sf('Продано', 'Обменено')} ${unsold.length} подарков за ${fmtPrice(sum, { fixed2: state.streamerMode || state.currency !== 'stars', signed: true })}`);
   } else if (action === 'sell-item') {
     const uid = actEl.dataset.uid;
     const item = state.inventory.find((x) => x.uid === uid);
@@ -2686,6 +2759,17 @@ document.addEventListener('click', (e) => {
     state.soundOn = !state.soundOn;
     sound.enabled = state.soundOn;
     renderApp();
+  } else if (action === 'toggle-streamer') {
+    if (state.spinning || state.upgradeSpinning) return;
+    sound.tap();
+    state.streamerMode = !state.streamerMode;
+    saveState();
+    renderApp();
+    showToast(
+      state.streamerMode
+        ? 'Стример-мод ВКЛ (YouTube Safe): скрыты крипто-цены, казино-слова и нецензурные названия.'
+        : 'Стример-мод ВЫКЛ: возвращён обычный режим.'
+    );
   } else if (action === 'select-upg-source') {
     if (state.upgradeSpinning) return;
     sound.tap();
