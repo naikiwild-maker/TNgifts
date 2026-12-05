@@ -2286,10 +2286,16 @@ select {
   transition: transform 0.15s, border-color 0.15s, background 0.15s;
 }
 
-.faucet-card:hover {
+.faucet-card:hover:not(:disabled) {
   transform: translateY(-1px);
   border-color: #34d399;
   background: rgba(16, 185, 129, 0.1);
+}
+
+.faucet-card:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: rgba(148, 163, 184, 0.16);
 }
 
 .promo-row {

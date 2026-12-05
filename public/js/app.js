@@ -46,12 +46,15 @@ const STEP = CARD_WIDTH + CARD_GAP;
 const WIN_INDEX = 46;
 const REEL_LENGTH = 58;
 const STARS_PER_TON = 70;
+const DEPOSIT_HOURLY_LIMIT = 1000;
+const DEPOSIT_WINDOW_MS = 60 * 60 * 1000;
 
 const state = {
   tab: 'cases',
   currency: 'ton', // 'ton' | 'stars' | 'gram'
   balance: 100,
   inventory: [],
+  depositHistory: [],
   freeCooldownUntil: 0,
   openedCount: 0,
   soundOn: true,
@@ -222,6 +225,12 @@ function loadSaved() {
     }
     if (typeof parsed.balance === 'number') state.balance = parsed.balance;
     if (Array.isArray(parsed.inventory)) state.inventory = parsed.inventory;
+    if (Array.isArray(parsed.depositHistory)) {
+      const now = Date.now();
+      state.depositHistory = parsed.depositHistory
+        .filter((e) => e && Number.isFinite(Number(e.ts)) && Number.isFinite(Number(e.amount)) && Number(e.amount) > 0 && now - Number(e.ts) < DEPOSIT_WINDOW_MS)
+        .map((e) => ({ ts: Number(e.ts), amount: Number(e.amount) }));
+    }
     if (typeof parsed.freeCooldownUntil === 'number') state.freeCooldownUntil = parsed.freeCooldownUntil;
     if (typeof parsed.openedCount === 'number') state.openedCount = parsed.openedCount;
     if (Array.isArray(parsed.usedPromos)) state.usedPromos = parsed.usedPromos;
@@ -240,6 +249,7 @@ function saveState() {
         currency: state.currency,
         balance: state.balance,
         inventory: state.inventory,
+        depositHistory: pruneDepositHistory(),
         freeCooldownUntil: state.freeCooldownUntil,
         openedCount: state.openedCount,
         usedPromos: state.usedPromos,
@@ -250,6 +260,32 @@ function saveState() {
   } catch {
     // ignore
   }
+}
+
+function pruneDepositHistory(now = Date.now()) {
+  const list = Array.isArray(state.depositHistory) ? state.depositHistory : [];
+  const fresh = list
+    .filter((e) => e && Number.isFinite(Number(e.ts)) && Number.isFinite(Number(e.amount)) && Number(e.amount) > 0 && now - Number(e.ts) < DEPOSIT_WINDOW_MS)
+    .map((e) => ({ ts: Number(e.ts), amount: Number(e.amount) }))
+    .sort((a, b) => a.ts - b.ts);
+  state.depositHistory = fresh;
+  return fresh;
+}
+
+function getDepositQuota(now = Date.now()) {
+  const history = pruneDepositHistory(now);
+  const used = Number(history.reduce((s, e) => s + e.amount, 0).toFixed(2));
+  const remaining = Math.max(0, Number((DEPOSIT_HOURLY_LIMIT - used).toFixed(2)));
+  const oldestTs = history.length ? history[0].ts : 0;
+  const resetInMs = oldestTs ? Math.max(0, oldestTs + DEPOSIT_WINDOW_MS - now) : 0;
+  return { limit: DEPOSIT_HOURLY_LIMIT, used, remaining, resetInMs };
+}
+
+function fmtCountdownMs(ms) {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 function getCooldownLeft() {
@@ -1447,11 +1483,13 @@ function renderWinBanner() {
 
 function renderDepositModal() {
   if (!state.showDeposit) return '';
+  const quota = getDepositQuota();
+  const usedPct = Math.min(100, Math.round((quota.used / quota.limit) * 100));
   const packs = [
-    { amount: 25, label: 'Быстрый старт', desc: 'Хватит на 5 стартовых кейсов' },
-    { amount: 100, label: 'Игровой набор', desc: 'Для Spooky и Durov Vault' },
+    { amount: 25, label: 'Быстрый старт', desc: 'Хватит на несколько недорогих кейсов' },
+    { amount: 100, label: 'Игровой набор', desc: 'Для Spooky, Бойцовского и Durov' },
     { amount: 500, label: 'VIP-баланс', desc: 'Можно крутить Whale Mythic' },
-    { amount: 2500, label: 'Безлимитный тест', desc: 'Охота за Plush Pepe и кубками' },
+    { amount: 1000, label: 'Максимум за час', desc: 'Полный часовой лимит 1 000' },
   ];
 
   return `
@@ -1464,7 +1502,7 @@ function renderDepositModal() {
               ${sf('Бесплатный депозит', 'Бесплатные демо-очки')}
             </h2>
             <p style="font-size:12px;color:#94a3b8;margin-top:3px">
-              ${sf('Без реальных денег — пополняй виртуальный баланс бесплатно в любой момент', 'Виртуальные очки для коллекции — реальные деньги и вывод отсутствуют')}
+              ${sf('Без реальных денег — до 1 000 GRAM в час на виртуальный баланс', 'Виртуальные очки для коллекции — до 1 000 в час, реальные деньги отсутствуют')}
             </p>
           </div>
           <button class="close-btn" data-action="close-deposit" aria-label="Закрыть">${icon('x', 18)}</button>
@@ -1475,19 +1513,33 @@ function renderDepositModal() {
           <strong id="deposit-balance-val" style="font-size:16px;color:${state.currency === 'stars' ? '#fbbf24' : state.currency === 'gram' ? '#34d399' : '#38bdf8'}">${fmtBalance(state.balance)}</strong>
         </div>
 
+        <div id="deposit-quota-box" style="margin-top:10px;padding:10px 14px;border-radius:12px;background:${quota.remaining > 0 ? 'rgba(16,185,129,0.08)' : 'rgba(244,63,94,0.1)'};border:1px solid ${quota.remaining > 0 ? 'rgba(52,211,153,0.22)' : 'rgba(244,63,94,0.28)'}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px">
+            <span style="color:#cbd5e1">Лимит на час: <strong id="deposit-quota-remaining" style="color:${quota.remaining > 0 ? '#34d399' : '#fb7185'}">${fmtPrice(quota.remaining)}</strong> / ${fmtPrice(quota.limit)}</span>
+            <span id="deposit-quota-timer" style="color:${quota.remaining > 0 ? '#94a3b8' : '#fda4af'};font-family:'JetBrains Mono',monospace;font-size:11px">
+              ${quota.used > 0 ? `Сброс через ${fmtCountdownMs(quota.resetInMs)}` : 'Лимит свободен'}
+            </span>
+          </div>
+          <div style="height:5px;border-radius:999px;background:rgba(148,163,184,0.16);margin-top:8px;overflow:hidden">
+            <div style="height:100%;width:${usedPct}%;background:${quota.remaining > 0 ? '#34d399' : '#f43f5e'};border-radius:999px;transition:width 0.2s"></div>
+          </div>
+        </div>
+
         <div class="faucet-grid">
           ${packs
-            .map(
-              (p) => `
-            <button class="faucet-card" data-action="claim-faucet" data-amount="${p.amount}" data-label="${esc(p.label)}">
-              <div style="display:flex;align-items:center;gap:6px;color:#4ade80;font-weight:800;font-size:17px">
-                ${icon('coins', 16, '#4ade80')}${fmtPrice(p.amount, { signed: true })}
+            .map((p) => {
+              const locked = quota.remaining <= 0;
+              const capped = !locked && quota.remaining < p.amount;
+              return `
+            <button class="faucet-card" data-action="claim-faucet" data-amount="${p.amount}" data-label="${esc(p.label)}" ${locked ? 'disabled' : ''}>
+              <div style="display:flex;align-items:center;gap:6px;color:${locked ? '#94a3b8' : '#4ade80'};font-weight:800;font-size:17px">
+                ${icon('coins', 16, locked ? '#94a3b8' : '#4ade80')}${fmtPrice(capped ? quota.remaining : p.amount, { signed: true })}
               </div>
               <div style="font-size:13px;font-weight:700;margin-top:4px">${esc(p.label)}</div>
-              <div style="font-size:11px;color:#94a3b8;margin-top:2px">${esc(p.desc)}</div>
+              <div style="font-size:11px;color:#94a3b8;margin-top:2px">${locked ? `Повтор через ${fmtCountdownMs(quota.resetInMs)}` : capped ? `Остаток часового лимита (до ${fmtPrice(quota.limit)})` : esc(p.desc)}</div>
             </button>
-          `
-            )
+          `;
+            })
             .join('')}
         </div>
 
@@ -2731,13 +2783,28 @@ document.addEventListener('click', (e) => {
     state.showDeposit = false;
     renderApp();
   } else if (action === 'claim-faucet') {
-    const amount = Number(actEl.dataset.amount || 0);
+    const requested = Math.max(0, Number(actEl.dataset.amount || 0));
     const label = actEl.dataset.label || 'Бесплатный депозит';
-    state.balance = Number((state.balance + amount).toFixed(2));
+    const now = Date.now();
+    const quota = getDepositQuota(now);
+    if (quota.remaining <= 0) {
+      sound.fail();
+      renderApp();
+      showToast(`Лимит пополнения ${fmtPrice(quota.limit)} / час исчерпан! Доступно через ${fmtCountdownMs(quota.resetInMs)}`);
+      return;
+    }
+    const actualAmount = Number(Math.min(requested, quota.remaining).toFixed(2));
+    if (actualAmount <= 0) return;
+    state.depositHistory.push({ ts: now, amount: actualAmount });
+    state.balance = Number((state.balance + actualAmount).toFixed(2));
     saveState();
     sound.coin();
-    updateHeaderBalance();
-    showToast(`${fmtPrice(amount, { signed: true })} (${label}) — бесплатный депозит!`);
+    renderApp();
+    showToast(
+      actualAmount < requested
+        ? `${fmtPrice(actualAmount, { signed: true })} — достигнут часовой лимит ${fmtPrice(quota.limit)}`
+        : `${fmtPrice(actualAmount, { signed: true })} (${label}) — бесплатный депозит!`
+    );
   } else if (action === 'set-currency') {
     if (state.spinning || state.upgradeSpinning) return;
     const rawCur = actEl.dataset.currency;
@@ -3113,6 +3180,25 @@ async function init() {
         left > 0
           ? `${icon('clock', 17, '#fff')}Бесплатно через ${left}с`
           : `${icon('sparkles', 17, '#fff')}Открыть БЕСПЛАТНО`;
+    }
+    if (state.showDeposit) {
+      const timerEl = document.getElementById('deposit-quota-timer');
+      const remEl = document.getElementById('deposit-quota-remaining');
+      if (timerEl || remEl) {
+        const prevRem = remEl?.dataset.rem;
+        const quota = getDepositQuota();
+        if (prevRem !== undefined && Number(prevRem) !== quota.remaining) {
+          renderApp();
+        } else {
+          if (remEl) {
+            remEl.dataset.rem = String(quota.remaining);
+            remEl.textContent = fmtPrice(quota.remaining);
+          }
+          if (timerEl) {
+            timerEl.textContent = quota.used > 0 ? `Сброс через ${fmtCountdownMs(quota.resetInMs)}` : 'Лимит свободен';
+          }
+        }
+      }
     }
   }, 1000);
 }
