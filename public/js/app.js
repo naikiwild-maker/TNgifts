@@ -23,9 +23,9 @@ import {
   loadCommunityCases,
   publishCommunityCaseToServer,
   deleteCommunityCaseFromServer,
-} from './data.js?v=36';
-import { sound } from './sound.js?v=36';
-import { icon } from './icons.js?v=36';
+} from './data.js?v=40';
+import { sound } from './sound.js?v=40';
+import { icon } from './icons.js?v=40';
 
 const STORAGE_KEY = 'tngifts_state_v1';
 const CUSTOM_CASES_KEY = 'tngifts_custom_cases_v1';
@@ -77,9 +77,11 @@ const state = {
   dbSort: 'price-desc',
   activeModelsGift: null,
   // Upgrade state
-  upgradeSourceUid: null,
+  upgradeSourceUids: [],
+  upgradeSourceTouched: false,
   upgradeTargetId: null,
   upgradeChancePreset: null,
+  upgradeQuickPick: null,
   upgradeAddedTon: 0,
   upgradeFast: false,
   upgradeSpinning: false,
@@ -88,6 +90,10 @@ const state = {
   upgradeMobileTab: 'target',
   upgradeSearch: '',
   upgradeMult: 'all', // 'all' | '1.5' | '2' | '3' | '5'
+  upgradePriceMin: '',
+  upgradePriceMax: '',
+  upgradeTargetSort: 'asc', // 'asc' | 'desc'
+  upgradeInvSort: 'desc', // 'desc' | 'asc'
   promoStatus: null,
   usedPromos: [],
   // Custom cases & builder
@@ -864,24 +870,29 @@ function getMaxUpgradeAdd(sourcePrice, targetPrice) {
 }
 
 function getUpgradeSelection() {
-  const sourceItem =
-    state.inventory.find((x) => x.uid === state.upgradeSourceUid) || state.inventory[0] || null;
-  if (!sourceItem) {
-    return { sourceItem: null, targetCandidates: [], targetGift: null, addedTon: 0, maxAdd: 0, effectiveBet: 0, winChance: 0 };
+  const byUid = new Map(state.inventory.map((x) => [x.uid, x]));
+  let sourceItems = (state.upgradeSourceUids || []).map((uid) => byUid.get(uid)).filter(Boolean).slice(0, 6);
+  if (!sourceItems.length && !state.upgradeSourceTouched && state.inventory.length) {
+    sourceItems = [state.inventory[0]];
+    state.upgradeSourceUids = [state.inventory[0].uid];
+  } else {
+    state.upgradeSourceUids = sourceItems.map((x) => x.uid);
   }
+  const sourceItem = sourceItems[0] || null;
+  const sourcePrice = Number(sourceItems.reduce((s, x) => s + x.gift.tonPrice, 0).toFixed(2));
 
-  const minPrice = Math.max(sourceItem.gift.tonPrice * 1.15, sourceItem.gift.tonPrice + 0.15);
+  const minPrice = sourcePrice > 0 ? Math.max(sourcePrice * 1.15, sourcePrice + 0.15) : 0;
   const targetCandidates = getGifts()
     .filter((g) => g.tonPrice >= minPrice)
     .slice()
     .sort((a, b) => a.tonPrice - b.tonPrice);
 
   let targetGift = targetCandidates.find((g) => g.id === state.upgradeTargetId) || null;
-  if (!targetGift && targetCandidates.length) {
+  if (!targetGift && targetCandidates.length && sourcePrice > 0) {
     if (state.upgradeChancePreset) {
       targetGift = targetCandidates.reduce((best, g) => {
-        const cBest = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, best.tonPrice) - state.upgradeChancePreset);
-        const cCur = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, g.tonPrice) - state.upgradeChancePreset);
+        const cBest = Math.abs(calcUpgradeChance(sourcePrice, best.tonPrice) - state.upgradeChancePreset);
+        const cCur = Math.abs(calcUpgradeChance(sourcePrice, g.tonPrice) - state.upgradeChancePreset);
         return cCur < cBest ? g : best;
       }, targetCandidates[0]);
     } else {
@@ -889,12 +900,12 @@ function getUpgradeSelection() {
     }
   }
 
-  const maxAdd = targetGift ? getMaxUpgradeAdd(sourceItem.gift.tonPrice, targetGift.tonPrice) : 0;
+  const maxAdd = sourcePrice > 0 && targetGift ? getMaxUpgradeAdd(sourcePrice, targetGift.tonPrice) : 0;
   const addedTon = Math.max(0, Math.min(Number(state.upgradeAddedTon) || 0, maxAdd));
-  const effectiveBet = Number((sourceItem.gift.tonPrice + addedTon).toFixed(2));
-  const winChance = targetGift ? calcUpgradeChance(effectiveBet, targetGift.tonPrice) : 0;
+  const effectiveBet = Number((sourcePrice + addedTon).toFixed(2));
+  const winChance = sourcePrice > 0 && targetGift ? calcUpgradeChance(effectiveBet, targetGift.tonPrice) : 0;
 
-  return { sourceItem, targetCandidates, targetGift, addedTon, maxAdd, effectiveBet, winChance };
+  return { sourceItems, sourceItem, sourcePrice, targetCandidates, targetGift, addedTon, maxAdd, effectiveBet, winChance };
 }
 
 function renderDialTicks(winChance) {
@@ -914,37 +925,38 @@ function renderDialTicks(winChance) {
 
 function filterUpgradeTargets(targetCandidates, effectiveBet) {
   const q = (state.upgradeSearch || '').trim().toLowerCase();
-  const multMode = state.upgradeMult || 'all';
-  return targetCandidates.filter((gift) => {
+  const minP = state.upgradePriceMin !== '' ? Number(state.upgradePriceMin) : null;
+  const maxP = state.upgradePriceMax !== '' ? Number(state.upgradePriceMax) : null;
+  const filtered = targetCandidates.filter((gift) => {
     if (q && !gift.name.toLowerCase().includes(q) && !(gift.baseName || '').toLowerCase().includes(q)) {
       return false;
     }
-    if (multMode !== 'all' && effectiveBet > 0) {
-      const m = gift.tonPrice / effectiveBet;
-      if (multMode === '1.5' && (m < 1.2 || m >= 2)) return false;
-      if (multMode === '2' && (m < 1.8 || m >= 3)) return false;
-      if (multMode === '3' && (m < 2.8 || m >= 5)) return false;
-      if (multMode === '5' && m < 4.5) return false;
-    }
+    if (minP !== null && Number.isFinite(minP) && gift.tonPrice < minP) return false;
+    if (maxP !== null && Number.isFinite(maxP) && gift.tonPrice > maxP) return false;
     return true;
   });
+  if (state.upgradeTargetSort === 'desc') {
+    return [...filtered].sort((a, b) => b.tonPrice - a.tonPrice);
+  }
+  return filtered;
 }
 
 function renderUpgradeTargetCards(targetCandidates, effectiveBet, targetGift) {
   const filtered = filterUpgradeTargets(targetCandidates, effectiveBet);
   if (!targetCandidates.length) {
-    return `<div class="upgrade-no-targets">Этот подарок уже максимального уровня — выше него целей нет.</div>`;
+    return `<div class="upgrade-no-targets">Сумма ставки уже максимального уровня — убери часть предметов или выбери дешевле.</div>`;
   }
   if (!filtered.length) {
-    return `<div class="upgrade-no-targets">Нет подходящих целей по фильтру. Попробуй сбросить поиск или множитель.</div>`;
+    return `<div class="upgrade-no-targets">Нет подходящих целей по фильтру. Попробуй изменить цену От/До или поиск.</div>`;
   }
   return filtered
     .map((gift) => {
       const active = targetGift?.id === gift.id;
       const rCfg = RARITY_CONFIG[gift.rarity];
+      const chanceText = effectiveBet > 0 ? `${calcUpgradeChance(effectiveBet, gift.tonPrice)}%` : '—';
       return `
         <button class="gift-tile upgrade-tile ${active ? 'is-selected-target' : ''}" data-action="select-upg-target" data-gift-id="${esc(gift.id)}" style="--tile-border:${rCfg.border}">
-          <span class="upgrade-target-chance">${calcUpgradeChance(effectiveBet, gift.tonPrice)}%</span>
+          <span class="upgrade-target-chance">${chanceText}</span>
           ${giftImgTag(gift)}
           <div class="gift-tile-name">${esc(ytSafeGiftName(gift.name))}</div>
           <div class="gift-tile-price">${fmtPrice(gift.tonPrice)}</div>
@@ -952,6 +964,53 @@ function renderUpgradeTargetCards(targetCandidates, effectiveBet, targetGift) {
       `;
     })
     .join('');
+}
+
+function getSortedUpgradeInventory() {
+  const copy = [...state.inventory];
+  copy.sort((a, b) =>
+    state.upgradeInvSort === 'asc' ? a.gift.tonPrice - b.gift.tonPrice : b.gift.tonPrice - a.gift.tonPrice
+  );
+  return copy;
+}
+
+function renderUpgradeSourceSlotBody(sourceItems) {
+  if (!sourceItems.length) {
+    return `
+      <div class="upg-empty-slot-msg">
+        ${icon('plus', 20, '#52525b')}
+        <span>Выбери до 6 подарков на апгрейд снизу</span>
+      </div>
+    `;
+  }
+  if (sourceItems.length === 1) {
+    const item = sourceItems[0];
+    const cfg = RARITY_CONFIG[item.gift.rarity] || RARITY_CONFIG.common;
+    return `
+      <div class="upg-pedestal">
+        ${giftImgTag(item.gift, 'upg-slot-img')}
+      </div>
+      <div class="upg-slot-foot">
+        <div class="upg-slot-name" title="${esc(ytSafeGiftName(item.gift.name))}">${esc(ytSafeGiftName(item.gift.name))}</div>
+        <div class="upg-slot-rarity">${esc(cfg.label)}</div>
+      </div>
+    `;
+  }
+  return `
+    <div class="upg-multi-grid">
+      ${sourceItems
+        .map(
+          (entry) => `
+        <button class="upg-mini-item" data-action="remove-upg-source" data-uid="${esc(entry.uid)}" title="Убрать ${esc(ytSafeGiftName(entry.gift.name))}">
+          <span class="upg-mini-x">${icon('x', 10)}</span>
+          ${giftImgTag(entry.gift, 'upg-mini-img')}
+          <span class="upg-mini-price">${fmtPrice(entry.gift.tonPrice)}</span>
+        </button>
+      `
+        )
+        .join('')}
+    </div>
+  `;
 }
 
 function renderUpgradeTab() {
@@ -966,17 +1025,20 @@ function renderUpgradeTab() {
     `;
   }
 
-  const { sourceItem, targetCandidates, targetGift, addedTon, maxAdd, effectiveBet, winChance } = getUpgradeSelection();
+  const { sourceItems, sourcePrice, targetCandidates, targetGift, addedTon, maxAdd, effectiveBet, winChance } = getUpgradeSelection();
   const radius = 92;
   const circumference = 2 * Math.PI * radius;
   const greenLength = (winChance / 100) * circumference;
   const sliderStep = maxAdd >= 20 ? 0.5 : maxAdd >= 2 ? 0.1 : 0.01;
-  const srcCfg = sourceItem ? RARITY_CONFIG[sourceItem.gift.rarity] : RARITY_CONFIG.common;
+  const srcCfg = sourceItems.length === 1 ? RARITY_CONFIG[sourceItems[0].gift.rarity] : sourceItems.length > 1 ? { color: '#2aabee' } : RARITY_CONFIG.common;
   const tgtCfg = targetGift ? RARITY_CONFIG[targetGift.rarity] : RARITY_CONFIG.rare;
-  const profitTon = targetGift && sourceItem ? Math.max(0, targetGift.tonPrice - effectiveBet) : 0;
-  const multVal = sourceItem && targetGift && effectiveBet > 0 ? (targetGift.tonPrice / effectiveBet).toFixed(2) : '—';
+  const profitTon = targetGift && effectiveBet > 0 ? Math.max(0, targetGift.tonPrice - effectiveBet) : 0;
+  const multVal = sourceItems.length && targetGift && effectiveBet > 0 ? (targetGift.tonPrice / effectiveBet).toFixed(2) : '—';
   const mobList = state.upgradeMobileTab === 'source' ? 'source' : 'target';
   const filteredTargets = filterUpgradeTargets(targetCandidates, effectiveBet);
+  const sortedInv = getSortedUpgradeInventory();
+  const invTotalTon = state.inventory.reduce((s, x) => s + x.gift.tonPrice, 0);
+  const selectedSet = new Set(sourceItems.map((x) => x.uid));
 
   return `
     <div class="upg-shell">
@@ -985,8 +1047,8 @@ function renderUpgradeTab() {
           <div class="upg-bench-title-group">
             <h2 class="upg-bench-title">${sf('Апгрейд', 'Крафт коллекции')}</h2>
             <span class="upg-bench-meta">
-              ${sf('Ставка', 'Предмет')} <strong>${fmtPrice(effectiveBet)}</strong>
-              ${targetGift ? `→ Цель <strong>${fmtPrice(targetGift.tonPrice)}</strong>` : ''}
+              ${sf('Ставка', 'Предметы')} <strong>${fmtPrice(effectiveBet)}</strong>
+              ${targetGift && sourceItems.length ? `→ Цель <strong>${fmtPrice(targetGift.tonPrice)}</strong>` : ''}
             </span>
           </div>
           ${
@@ -1010,19 +1072,13 @@ function renderUpgradeTab() {
         <div class="upg-duel-grid">
           <div id="upgrade-slot-source" class="upg-slot is-source" data-action="set-upg-mob-tab" data-panel="source" style="--slot-accent:${srcCfg.color}">
             <div class="upg-slot-head">
-              <span class="upg-slot-kicker">${sf('Отдаёшь', 'Исходный')}</span>
+              <span class="upg-slot-kicker">${sf('Отдаёшь', 'Исходные')} · ${sourceItems.length}/6</span>
               <span class="upg-slot-price">
-                ${fmtPrice(sourceItem.gift.tonPrice)}
+                ${fmtPrice(sourcePrice)}
                 <span id="upgrade-src-boost" class="upg-boost-tag" style="display:${addedTon > 0 ? 'inline-flex' : 'none'}">${addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : ''}</span>
               </span>
             </div>
-            <div class="upg-pedestal">
-              ${giftImgTag(sourceItem.gift, 'upg-slot-img')}
-            </div>
-            <div class="upg-slot-foot">
-              <div class="upg-slot-name" title="${esc(ytSafeGiftName(sourceItem.gift.name))}">${esc(ytSafeGiftName(sourceItem.gift.name))}</div>
-              <div class="upg-slot-rarity">${esc(srcCfg.label)}</div>
-            </div>
+            ${renderUpgradeSourceSlotBody(sourceItems)}
           </div>
 
           <div class="upg-dial-wrap">
@@ -1050,95 +1106,91 @@ function renderUpgradeTab() {
             <div class="upg-dial-center">
               <span class="upg-dial-kicker">${sf('Шанс', 'Удача')}</span>
               <strong id="upgrade-pct-label" class="upg-dial-pct">${winChance}%</strong>
-              ${sourceItem && targetGift ? `<span id="upgrade-mult-label" class="upg-dial-mult">x${multVal}</span>` : ''}
+              ${sourceItems.length && targetGift ? `<span id="upgrade-mult-label" class="upg-dial-mult">x${multVal}</span>` : ''}
             </div>
           </div>
 
           <div id="upgrade-slot-target" class="upg-slot is-target" data-action="set-upg-mob-tab" data-panel="target" style="--slot-accent:${tgtCfg.color}">
             <div class="upg-slot-head">
-              <span class="upg-slot-kicker">${sf('Получаешь', 'Новый')}</span>
-              ${targetGift ? `<span id="upgrade-profit-delta" class="upg-profit-tag">+${fmtPrice(profitTon)}</span>` : ''}
+              <span class="upg-slot-kicker">${sf('Получаешь', 'Цель')}</span>
+              ${targetGift && sourceItems.length ? `<span id="upgrade-profit-delta" class="upg-profit-tag">+${fmtPrice(profitTon)}</span>` : ''}
             </div>
             <div class="upg-pedestal">
               ${targetGift ? giftImgTag(targetGift, 'upg-slot-img') : `<div class="upg-slot-placeholder">—</div>`}
             </div>
             <div class="upg-slot-foot">
-              <div class="upg-slot-name" title="${esc(targetGift ? ytSafeGiftName(targetGift.name) : 'Макс. уровень')}">${esc(targetGift ? ytSafeGiftName(targetGift.name) : 'Нет целей выше')}</div>
+              <div class="upg-slot-name" title="${esc(targetGift ? ytSafeGiftName(targetGift.name) : 'Выбери цель')}">${esc(targetGift ? ytSafeGiftName(targetGift.name) : 'Выбери подарок, который хочешь получить')}</div>
               <div class="upg-slot-foot-row">
-                <span class="upg-slot-rarity">${targetGift ? esc(tgtCfg.label) : 'Топ'}</span>
+                <span class="upg-slot-rarity">${targetGift ? esc(tgtCfg.label) : '—'}</span>
                 ${targetGift ? `<span class="upg-target-price">${fmtPrice(targetGift.tonPrice)}</span>` : ''}
               </div>
             </div>
           </div>
         </div>
 
-        <div class="upg-controls">
-          <div class="upg-controls-row">
-            <div class="upg-control-group">
-              <div class="upgrade-segmented">
-                ${[5, 10, 25, 50, 75]
-                  .map(
-                    (pct) => `
-                  <button
-                    class="upgrade-seg-btn ${Math.round(winChance) === pct || state.upgradeChancePreset === pct ? 'active' : ''}"
-                    data-action="set-upg-chance"
-                    data-chance="${pct}"
-                    ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
-                  >${pct}%</button>
+        <div class="upg-action-bar">
+          <div class="upg-ctrl-left">
+            <span class="upgrade-boost-label">Доплата</span>
+            <input
+              id="upgrade-add-slider"
+              type="range"
+              min="0"
+              max="${maxAdd}"
+              step="${sliderStep}"
+              value="${addedTon}"
+              ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}
+            />
+            <span id="upgrade-add-val" class="upgrade-boost-val">${addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : fmtPrice(0)}</span>
+            <button
+              class="upgrade-mini-pill"
+              data-action="set-upg-add"
+              data-ratio="${addedTon > 0 && addedTon >= maxAdd ? '0' : '1'}"
+              ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}
+              title="Нажми для максимальной доплаты или сброса"
+            >${addedTon > 0 && addedTon >= maxAdd ? '0' : `max ${fmtPrice(maxAdd)}`}</button>
+          </div>
+
+          <div class="upg-ctrl-center">
+            ${
+              state.upgradeSpinning
+                ? `<button id="upgrade-skip-btn" class="btn-upgrade-skip is-full" data-action="skip-upgrade-spin">${icon('skipForward', 16)}<span>Пропустить</span></button>`
+                : `
+                  <button class="btn-upgrade-go" data-action="run-upgrade" ${!sourceItems.length || !targetGift ? 'disabled' : ''}>
+                    ${icon('arrowUpRight', 17, '#052e16')}<span>${state.upgradeFast ? sf('Быстрый апгрейд', 'Быстрый крафт') : sf('Апгрейднуть', 'Скрафтить')}${winChance > 0 ? ` · <span id="upgrade-cta-pct">${winChance}%</span>` : ''}</span>
+                  </button>
                 `
-                  )
-                  .join('')}
-              </div>
-              <div class="upgrade-custom-field">
-                <input
-                  id="upgrade-custom-pct"
-                  type="number"
-                  min="2"
-                  max="78"
-                  step="1"
-                  placeholder="Свой %"
-                  value="${state.upgradeChancePreset !== null ? state.upgradeChancePreset : ''}"
-                  ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
-                />
+            }
+          </div>
+
+          <div class="upg-ctrl-right">
+            <div class="upgrade-segmented">
+              ${[
+                { k: 'x1.5', action: 'set-upg-mult-target', val: '1.5', lbl: 'x1.5' },
+                { k: 'x2', action: 'set-upg-mult-target', val: '2', lbl: 'x2' },
+                { k: 'x5', action: 'set-upg-mult-target', val: '5', lbl: 'x5' },
+                { k: 'x10', action: 'set-upg-mult-target', val: '10', lbl: 'x10' },
+                { k: '30%', action: 'set-upg-chance', val: '30', lbl: '30%' },
+                { k: '50%', action: 'set-upg-chance', val: '50', lbl: '50%' },
+                { k: '75%', action: 'set-upg-chance', val: '75', lbl: '75%' },
+              ]
+                .map(
+                  (p) => `
                 <button
-                  id="upgrade-custom-apply"
-                  class="upgrade-custom-ok"
-                  data-action="apply-custom-pct"
-                  ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
-                >Ок</button>
-              </div>
-            </div>
-
-            <div class="upgrade-boost-bar">
-              <span class="upgrade-boost-label">Доплата</span>
-              <input
-                id="upgrade-add-slider"
-                type="range"
-                min="0"
-                max="${maxAdd}"
-                step="${sliderStep}"
-                value="${addedTon}"
-                ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}
-              />
-              <span id="upgrade-add-val" class="upgrade-boost-val">${addedTon > 0 ? fmtPrice(addedTon, { signed: true }) : fmtPrice(0)}</span>
-              <div class="upgrade-boost-pills">
-                <button class="upgrade-mini-pill" data-action="set-upg-add" data-ratio="0" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>0</button>
-                <button class="upgrade-mini-pill" data-action="set-upg-add" data-ratio="0.25" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>25%</button>
-                <button class="upgrade-mini-pill" data-action="set-upg-add" data-ratio="0.5" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>50%</button>
-                <button class="upgrade-mini-pill" data-action="set-upg-add" data-ratio="1" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>Макс</button>
-              </div>
-            </div>
-
-            <div class="upgrade-cta-row">
-              ${
-                state.upgradeSpinning
-                  ? `<button id="upgrade-skip-btn" class="btn-upgrade-skip is-full" data-action="skip-upgrade-spin">${icon('skipForward', 15)}<span>Пропустить</span></button>`
-                  : `
-                    <button class="btn-upgrade-go" data-action="run-upgrade" ${!sourceItem || !targetGift ? 'disabled' : ''}>
-                      ${icon('arrowUpRight', 16, '#052e16')}<span>${state.upgradeFast ? sf('Быстрый апгрейд', 'Быстрый крафт') : sf('Апгрейднуть', 'Скрафтить')} · <span id="upgrade-cta-pct">${winChance}%</span></span>
-                    </button>
-                  `
-              }
+                  class="upgrade-seg-btn ${state.upgradeQuickPick === p.k ? 'active' : ''}"
+                  data-action="${p.action}"
+                  data-val="${p.val}"
+                  data-chance="${p.val}"
+                  ${state.upgradeSpinning || !sourceItems.length || !targetCandidates.length ? 'disabled' : ''}
+                >${p.lbl}</button>
+              `
+                )
+                .join('')}
+              <button
+                class="upgrade-seg-btn ${state.upgradeQuickPick === 'rand' ? 'active' : ''}"
+                data-action="pick-random-upg-target"
+                ${state.upgradeSpinning || !targetCandidates.length ? 'disabled' : ''}
+                title="Случайная цель"
+              >${icon('shuffle', 13)}</button>
             </div>
           </div>
         </div>
@@ -1146,11 +1198,11 @@ function renderUpgradeTab() {
 
       <div class="upgrade-mob-switcher">
         <button class="upgrade-mob-tab ${mobList === 'source' ? 'active' : ''}" data-action="set-upg-mob-tab" data-panel="source">
-          <span>Инвентарь</span>
+          <span>Мои предметы</span>
           <span class="upgrade-dock-count">${state.inventory.length}</span>
         </button>
         <button class="upgrade-mob-tab ${mobList === 'target' ? 'active' : ''}" data-action="set-upg-mob-tab" data-panel="target">
-          <span>Цель</span>
+          <span>Выбор цели</span>
           <span class="upgrade-dock-count">${filteredTargets.length}</span>
         </button>
       </div>
@@ -1158,16 +1210,28 @@ function renderUpgradeTab() {
       <div class="upg-docks-grid">
         <section class="upgrade-dock-panel is-inventory ${mobList === 'source' ? 'is-mob-active' : ''}">
           <div class="upgrade-dock-head">
-            <h3>Мой инвентарь</h3>
-            <span class="upgrade-dock-count">${state.inventory.length}</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3>Мои предметы</h3>
+              <span class="upgrade-dock-count">${state.inventory.length} шт · ${fmtPrice(invTotalTon)}</span>
+            </div>
+            <div class="upg-dock-tools">
+              <button class="upg-tool-btn" data-action="upg-toggle-inv-sort" title="Сортировать инвентарь по цене">
+                ${icon('arrowUpDown', 12)}
+                <span>${state.upgradeInvSort === 'asc' ? 'Дешевле' : 'Дороже'}</span>
+              </button>
+              <button class="upg-tool-btn ${sourceItems.length ? 'is-accent' : ''}" data-action="upg-toggle-all">
+                <span>${sourceItems.length ? `Сброс (${sourceItems.length})` : 'Выбрать до 6'}</span>
+              </button>
+            </div>
           </div>
           <div id="upgrade-source-grid" class="upgrade-items-grid">
-            ${state.inventory
+            ${sortedInv
               .map((entry) => {
-                const active = sourceItem?.uid === entry.uid;
+                const active = selectedSet.has(entry.uid);
                 const rCfg = RARITY_CONFIG[entry.gift.rarity];
                 return `
                   <button class="gift-tile upgrade-tile ${active ? 'is-selected-source' : ''}" data-action="select-upg-source" data-uid="${esc(entry.uid)}" style="--tile-border:${rCfg.border}">
+                    ${active ? `<span class="upg-picked-badge">${icon('check', 10, '#fff')}</span>` : ''}
                     ${giftImgTag(entry.gift)}
                     <div class="gift-tile-name">${esc(ytSafeGiftName(entry.gift.name))}</div>
                     <div class="gift-tile-price">${fmtPrice(entry.gift.tonPrice)}</div>
@@ -1184,24 +1248,21 @@ function renderUpgradeTab() {
               <h3>Выбор цели</h3>
               <span id="upgrade-targets-count" class="upgrade-dock-count">${filteredTargets.length}</span>
             </div>
-            <div class="upg-mult-chips">
-              ${[
-                ['all', 'Все'],
-                ['1.5', 'x1.5'],
-                ['2', 'x2'],
-                ['3', 'x3'],
-                ['5', 'x5+'],
-              ]
-                .map(
-                  ([k, lbl]) =>
-                    `<button class="upg-mult-chip ${state.upgradeMult === k ? 'active' : ''}" data-action="set-upg-mult" data-mult="${k}">${lbl}</button>`
-                )
-                .join('')}
+            <div class="upg-dock-tools">
+              <button class="upg-tool-btn" data-action="upg-toggle-target-sort" title="Сортировать цели по цене">
+                ${icon('arrowUpDown', 12)}
+                <span>Цена ${state.upgradeTargetSort === 'desc' ? '↓' : '↑'}</span>
+              </button>
+              <div class="upg-price-range">
+                <input id="upgrade-price-min" type="number" min="0" step="0.5" placeholder="От" value="${esc(state.upgradePriceMin)}" />
+                <span>—</span>
+                <input id="upgrade-price-max" type="number" min="0" step="0.5" placeholder="До" value="${esc(state.upgradePriceMax)}" />
+              </div>
+              <div class="upg-inline-search">
+                ${icon('search', 13, '#71717a')}
+                <input id="upgrade-target-search" type="text" placeholder="Поиск..." value="${esc(state.upgradeSearch)}" />
+              </div>
             </div>
-          </div>
-          <div class="upg-target-search-wrap">
-            ${icon('search', 14, '#71717a')}
-            <input id="upgrade-target-search" type="text" placeholder="Поиск подарка или модели..." value="${esc(state.upgradeSearch)}" />
           </div>
           <div id="upgrade-targets-grid" class="upgrade-items-grid">
             ${renderUpgradeTargetCards(targetCandidates, effectiveBet, targetGift)}
@@ -2020,15 +2081,35 @@ function bindDynamicInputs() {
     });
   }
 
+  const syncTargetGridLive = () => {
+    const { targetCandidates, effectiveBet, targetGift } = getUpgradeSelection();
+    const grid = document.getElementById('upgrade-targets-grid');
+    if (grid) grid.innerHTML = renderUpgradeTargetCards(targetCandidates, effectiveBet, targetGift);
+    const cntEl = document.getElementById('upgrade-targets-count');
+    if (cntEl) cntEl.textContent = String(filterUpgradeTargets(targetCandidates, effectiveBet).length);
+  };
+
   const upgSearchInp = document.getElementById('upgrade-target-search');
   if (upgSearchInp) {
     upgSearchInp.addEventListener('input', (e) => {
       state.upgradeSearch = e.target.value;
-      const { targetCandidates, effectiveBet, targetGift } = getUpgradeSelection();
-      const grid = document.getElementById('upgrade-targets-grid');
-      if (grid) grid.innerHTML = renderUpgradeTargetCards(targetCandidates, effectiveBet, targetGift);
-      const cntEl = document.getElementById('upgrade-targets-count');
-      if (cntEl) cntEl.textContent = String(filterUpgradeTargets(targetCandidates, effectiveBet).length);
+      syncTargetGridLive();
+    });
+  }
+
+  const upgMinInp = document.getElementById('upgrade-price-min');
+  if (upgMinInp) {
+    upgMinInp.addEventListener('input', (e) => {
+      state.upgradePriceMin = e.target.value;
+      syncTargetGridLive();
+    });
+  }
+
+  const upgMaxInp = document.getElementById('upgrade-price-max');
+  if (upgMaxInp) {
+    upgMaxInp.addEventListener('input', (e) => {
+      state.upgradePriceMax = e.target.value;
+      syncTargetGridLive();
     });
   }
 
@@ -2037,8 +2118,8 @@ function bindDynamicInputs() {
     const syncAddSlider = (shouldRerender) => {
       if (state.upgradeSpinning) return;
       state.upgradeAddedTon = Number(addSlider.value) || 0;
-      const { sourceItem, targetGift, addedTon, effectiveBet, winChance } = getUpgradeSelection();
-      if (sourceItem && targetGift) {
+      const { sourceItems, targetGift, addedTon, effectiveBet, winChance } = getUpgradeSelection();
+      if (sourceItems.length && targetGift) {
         if (!shouldRerender) {
           const circ = 2 * Math.PI * 92;
           const arc = document.getElementById('upgrade-green-arc');
@@ -2502,8 +2583,8 @@ let upgradeRaf = null;
 let pendingUpgradeFinish = null;
 function runUpgradeSpin() {
   if (state.upgradeSpinning) return;
-  const { sourceItem, targetGift, addedTon, winChance } = getUpgradeSelection();
-  if (!sourceItem || !targetGift) return;
+  const { sourceItems, targetGift, addedTon, winChance } = getUpgradeSelection();
+  if (!sourceItems.length || !targetGift) return;
   if (addedTon > state.balance) return;
 
   if (addedTon > 0) {
@@ -2544,14 +2625,18 @@ function runUpgradeSpin() {
     state.upgradeSpinning = false;
     state.upgradeAddedTon = 0;
     state.upgradeRotation = targetAngle;
-    state.inventory = state.inventory.filter((x) => x.uid !== sourceItem.uid);
+    const usedUids = new Set(sourceItems.map((x) => x.uid));
+    state.inventory = state.inventory.filter((x) => !usedUids.has(x.uid));
     if (isWin) {
+      const wonUid = `upg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       state.inventory.unshift({
-        uid: `upg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        uid: wonUid,
         gift: targetGift,
         source: 'Апгрейд',
         obtainedAt: Date.now(),
       });
+      state.upgradeSourceUids = [wonUid];
+      state.upgradeSourceTouched = true;
       sound.upgradeWin(targetGift.rarity);
       addLiveDrop('@you (Upgrade)', targetGift);
       state.upgradeResult = {
@@ -2559,6 +2644,8 @@ function runUpgradeSpin() {
         text: `${sf('Успешный апгрейд! Получен', 'Успешный крафт! Получен')} ${ytSafeGiftName(targetGift.name)} (${fmtPrice(targetGift.tonPrice)})`,
       };
     } else {
+      state.upgradeSourceUids = state.inventory[0] ? [state.inventory[0].uid] : [];
+      state.upgradeSourceTouched = false;
       sound.upgradeFail();
       state.upgradeResult = {
         ok: false,
@@ -2613,16 +2700,37 @@ function applyCustomUpgradePct(rawVal) {
   const desired = Math.max(2, Math.min(78, Math.round(parsed)));
   sound.tap();
   state.upgradeChancePreset = desired;
+  state.upgradeQuickPick = `${desired}%`;
   state.upgradeAddedTon = 0;
-  const { sourceItem, targetCandidates } = getUpgradeSelection();
-  if (sourceItem && targetCandidates.length) {
+  const { sourcePrice, targetCandidates } = getUpgradeSelection();
+  if (sourcePrice > 0 && targetCandidates.length) {
     const best = targetCandidates.reduce((b, g) => {
-      const cb = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, b.tonPrice) - desired);
-      const cc = Math.abs(calcUpgradeChance(sourceItem.gift.tonPrice, g.tonPrice) - desired);
+      const cb = Math.abs(calcUpgradeChance(sourcePrice, b.tonPrice) - desired);
+      const cc = Math.abs(calcUpgradeChance(sourcePrice, g.tonPrice) - desired);
       return cc < cb ? g : b;
     }, targetCandidates[0]);
     state.upgradeTargetId = best.id;
   }
+  state.upgradeResult = null;
+  renderApp();
+  scrollSelectedTargetIntoView();
+}
+
+function applyUpgradeMultTarget(rawMult) {
+  if (state.upgradeSpinning) return;
+  const mult = Number(rawMult);
+  if (!Number.isFinite(mult) || mult <= 1) return;
+  const { sourcePrice, targetCandidates } = getUpgradeSelection();
+  if (!sourcePrice || !targetCandidates.length) return;
+  sound.tap();
+  state.upgradeChancePreset = null;
+  state.upgradeQuickPick = `x${mult}`;
+  state.upgradeAddedTon = 0;
+  const desiredPrice = sourcePrice * mult;
+  const best = targetCandidates.reduce((b, g) =>
+    Math.abs(g.tonPrice - desiredPrice) < Math.abs(b.tonPrice - desiredPrice) ? g : b
+  , targetCandidates[0]);
+  state.upgradeTargetId = best.id;
   state.upgradeResult = null;
   renderApp();
   scrollSelectedTargetIntoView();
@@ -2862,19 +2970,90 @@ document.addEventListener('click', (e) => {
     );
   } else if (action === 'select-upg-source') {
     if (state.upgradeSpinning) return;
-    sound.tap();
-    state.upgradeSourceUid = actEl.dataset.uid;
+    const uid = actEl.dataset.uid;
+    if (!uid) return;
+    state.upgradeSourceTouched = true;
+    const cur = [...(state.upgradeSourceUids || [])];
+    const idx = cur.indexOf(uid);
+    if (idx >= 0) {
+      sound.tap();
+      cur.splice(idx, 1);
+      state.upgradeSourceUids = cur;
+    } else {
+      if (cur.length >= 6) {
+        sound.fail();
+        showToast('Максимум 6 подарков в один апгрейд!');
+        return;
+      }
+      sound.tap();
+      state.upgradeSourceUids = [...cur, uid];
+    }
     state.upgradeTargetId = null;
     state.upgradeAddedTon = 0;
+    state.upgradeQuickPick = null;
     state.upgradeResult = null;
+    renderApp();
+  } else if (action === 'remove-upg-source') {
+    e.stopPropagation();
+    if (state.upgradeSpinning) return;
+    const uid = actEl.dataset.uid;
+    state.upgradeSourceTouched = true;
+    sound.tap();
+    state.upgradeSourceUids = (state.upgradeSourceUids || []).filter((x) => x !== uid);
+    state.upgradeTargetId = null;
+    state.upgradeAddedTon = 0;
+    state.upgradeQuickPick = null;
+    state.upgradeResult = null;
+    renderApp();
+  } else if (action === 'upg-toggle-all') {
+    if (state.upgradeSpinning) return;
+    sound.tap();
+    state.upgradeSourceTouched = true;
+    if ((state.upgradeSourceUids || []).length > 0) {
+      state.upgradeSourceUids = [];
+    } else {
+      state.upgradeSourceUids = getSortedUpgradeInventory()
+        .slice(0, 6)
+        .map((x) => x.uid);
+    }
+    state.upgradeTargetId = null;
+    state.upgradeAddedTon = 0;
+    state.upgradeQuickPick = null;
+    state.upgradeResult = null;
+    renderApp();
+  } else if (action === 'upg-toggle-inv-sort') {
+    sound.tap();
+    state.upgradeInvSort = state.upgradeInvSort === 'asc' ? 'desc' : 'asc';
+    renderApp();
+  } else if (action === 'upg-toggle-target-sort') {
+    sound.tap();
+    state.upgradeTargetSort = state.upgradeTargetSort === 'desc' ? 'asc' : 'desc';
     renderApp();
   } else if (action === 'select-upg-target') {
     if (state.upgradeSpinning) return;
     sound.tap();
     state.upgradeTargetId = actEl.dataset.giftId;
     state.upgradeChancePreset = null;
+    state.upgradeQuickPick = null;
     state.upgradeResult = null;
     renderApp();
+  } else if (action === 'set-upg-mult-target') {
+    applyUpgradeMultTarget(actEl.dataset.val || 2);
+  } else if (action === 'pick-random-upg-target') {
+    if (state.upgradeSpinning) return;
+    const { targetCandidates, effectiveBet } = getUpgradeSelection();
+    const filtered = filterUpgradeTargets(targetCandidates, effectiveBet);
+    const pool = filtered.length ? filtered : targetCandidates;
+    if (!pool.length) return;
+    sound.tap();
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    state.upgradeTargetId = pick.id;
+    state.upgradeChancePreset = null;
+    state.upgradeQuickPick = 'rand';
+    state.upgradeAddedTon = 0;
+    state.upgradeResult = null;
+    renderApp();
+    scrollSelectedTargetIntoView();
   } else if (action === 'set-upg-chance') {
     applyCustomUpgradePct(actEl.dataset.chance || 50);
   } else if (action === 'apply-custom-pct') {
