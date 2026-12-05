@@ -989,6 +989,11 @@ function renderUpgradeTab() {
               ${targetGift ? `→ Цель <strong>${fmtPrice(targetGift.tonPrice)}</strong>` : ''}
             </span>
           </div>
+          ${
+            state.upgradeResult
+              ? `<div class="upgrade-result-pill ${state.upgradeResult.ok ? 'is-win' : 'is-loss'}">${icon(state.upgradeResult.ok ? 'check' : 'x', 14, state.upgradeResult.ok ? '#34d399' : '#fb7185')}<span>${esc(state.upgradeResult.text)}</span></div>`
+              : ''
+          }
           <button
             id="upgrade-fast-btn"
             class="upg-switch-btn ${state.upgradeFast ? 'active' : ''}"
@@ -1123,25 +1128,19 @@ function renderUpgradeTab() {
                 <button class="upgrade-mini-pill" data-action="set-upg-add" data-ratio="1" ${state.upgradeSpinning || maxAdd <= 0 ? 'disabled' : ''}>Макс</button>
               </div>
             </div>
-          </div>
 
-          <div class="upgrade-cta-row">
-            ${
-              state.upgradeSpinning
-                ? `<button id="upgrade-skip-btn" class="btn-upgrade-skip is-full" data-action="skip-upgrade-spin">${icon('skipForward', 16)}<span>Пропустить анимацию</span></button>`
-                : `
-                  <button class="btn-upgrade-go" data-action="run-upgrade" ${!sourceItem || !targetGift ? 'disabled' : ''}>
-                    ${icon('arrowUpRight', 17, '#052e16')}<span>${state.upgradeFast ? sf('Быстрый апгрейд', 'Быстрый крафт') : sf('Апгрейднуть', 'Скрафтить')} · <span id="upgrade-cta-pct">${winChance}%</span></span>
-                  </button>
-                `
-            }
+            <div class="upgrade-cta-row">
+              ${
+                state.upgradeSpinning
+                  ? `<button id="upgrade-skip-btn" class="btn-upgrade-skip is-full" data-action="skip-upgrade-spin">${icon('skipForward', 15)}<span>Пропустить</span></button>`
+                  : `
+                    <button class="btn-upgrade-go" data-action="run-upgrade" ${!sourceItem || !targetGift ? 'disabled' : ''}>
+                      ${icon('arrowUpRight', 16, '#052e16')}<span>${state.upgradeFast ? sf('Быстрый апгрейд', 'Быстрый крафт') : sf('Апгрейднуть', 'Скрафтить')} · <span id="upgrade-cta-pct">${winChance}%</span></span>
+                    </button>
+                  `
+              }
+            </div>
           </div>
-
-          ${
-            state.upgradeResult
-              ? `<div class="upgrade-result-strip ${state.upgradeResult.ok ? 'is-win' : 'is-loss'}">${icon(state.upgradeResult.ok ? 'check' : 'x', 15, state.upgradeResult.ok ? '#34d399' : '#fb7185')}<span>${esc(state.upgradeResult.text)}</span></div>`
-              : ''
-          }
         </div>
       </section>
 
@@ -1162,7 +1161,7 @@ function renderUpgradeTab() {
             <h3>Мой инвентарь</h3>
             <span class="upgrade-dock-count">${state.inventory.length}</span>
           </div>
-          <div class="upgrade-items-grid">
+          <div id="upgrade-source-grid" class="upgrade-items-grid">
             ${state.inventory
               .map((entry) => {
                 const active = sourceItem?.uid === entry.uid;
@@ -1823,6 +1822,10 @@ function renderApp() {
   const prevWinY = window.scrollY;
   const prevModal = document.querySelector('.modal-panel');
   const prevModalScroll = prevModal ? prevModal.scrollTop : 0;
+  const prevUpgSrcEl = document.getElementById('upgrade-source-grid');
+  const prevUpgTgtEl = document.getElementById('upgrade-targets-grid');
+  const prevUpgSrcScroll = prevUpgSrcEl ? prevUpgSrcEl.scrollTop : 0;
+  const prevUpgTgtScroll = prevUpgTgtEl ? prevUpgTgtEl.scrollTop : 0;
 
   const root = document.getElementById('app');
   const giftsCount = getGifts().length;
@@ -1958,6 +1961,14 @@ function renderApp() {
   const nextModal = document.querySelector('.modal-panel');
   if (nextModal && prevModalScroll > 0) {
     nextModal.scrollTop = prevModalScroll;
+  }
+  const nextUpgSrcEl = document.getElementById('upgrade-source-grid');
+  if (nextUpgSrcEl && prevUpgSrcScroll > 0) {
+    nextUpgSrcEl.scrollTop = prevUpgSrcScroll;
+  }
+  const nextUpgTgtEl = document.getElementById('upgrade-targets-grid');
+  if (nextUpgTgtEl && prevUpgTgtScroll > 0) {
+    nextUpgTgtEl.scrollTop = prevUpgTgtScroll;
   }
   if (prevWinY > 0) {
     window.scrollTo(0, prevWinY);
